@@ -1,0 +1,15 @@
+name: macOS build
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          bash -n Install.command
+          bash -n service.sh
+          plutil -lint Info.plist
+          python3 tests/test_services.py
+          xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -O LocalDeck.swift -o /tmp/LocalDeck
