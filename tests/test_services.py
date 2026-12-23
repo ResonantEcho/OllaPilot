@@ -37,16 +37,15 @@ class Services(unittest.TestCase):
         self.assertIn('pip install --python env/bin/python open-webui',result)
         self.stub('../Library/Application Support/OllaPilot/env/bin/open-webui','echo "$DATA_DIR $OLLAMA_BASE_URL $*"')
         self.assertEqual(self.call('web','start'),str(self.home)+'/Library/Application Support/OllaPilot/data http://127.0.0.1:11434 serve --host 127.0.0.1 --port 8080')
-    def test_legacy_environment_stays_in_place(self):
-        directory = self.home/'Library/Application Support'
-        legacy = directory/'LocalDeck'
-        current = directory/'OllaPilot'
-        self.stub('../Library/Application Support/LocalDeck/env/bin/open-webui', 'echo "$DATA_DIR"')
-        self.assertEqual(self.call('web','start'), str(legacy/'data'))
-        self.assertFalse(current.exists())
-        self.stub('../Library/Application Support/OllaPilot/env/bin/open-webui', 'echo "$DATA_DIR"')
-        self.assertEqual(self.call('web','start'), str(current/'data'))
-        self.assertTrue((legacy/'env/bin/open-webui').exists())
+    def test_app_identity(self):
+        import plistlib
+        info = plistlib.loads((source/'Info.plist').read_bytes())
+        self.assertEqual(info['CFBundleIdentifier'], 'io.ollapilot.manager')
+        for key in ('CFBundleName', 'CFBundleExecutable'):
+            self.assertEqual(info[key], 'OllaPilot')
+        self.assertTrue((source/'OllaPilot.swift').is_file())
+        for path in ('Install.command', '.github/workflows/mac.yml'):
+            self.assertIn('OllaPilot.swift', (source/path).read_text())
     def test_collisions(self):
         self.env['TAKEN']='0'
         for id in ('ollama','web'):

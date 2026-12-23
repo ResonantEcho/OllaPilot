@@ -1,17 +1,7 @@
 import SwiftUI
 import AppKit
 
-// Keep existing virtual environments in place because scripts embed absolute paths.
-let root: URL = {
-    let fm = FileManager.default
-    let support = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-    let current = support.appendingPathComponent("OllaPilot")
-    let legacy = support.appendingPathComponent("LocalDeck")
-    if !fm.fileExists(atPath: current.path), fm.fileExists(atPath: legacy.path) {
-        return legacy
-    }
-    return current
-}()
+let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/OllaPilot")
 let helper = Bundle.main.url(forResource: "service", withExtension: "sh")!
 let brew = "/opt/homebrew/bin/brew"
 

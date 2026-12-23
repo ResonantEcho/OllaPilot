@@ -4,8 +4,6 @@ umask 077
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export HOMEBREW_NO_ANALYTICS=1
 root="$HOME/Library/Application Support/OllaPilot"
-legacy="$HOME/Library/Application Support/LocalDeck"
-if [ ! -e "$root" ] && [ -e "$legacy" ]; then root="$legacy"; fi
 mkdir -p "$root/data"
 cd "$root"
 ollama=/opt/homebrew/opt/ollama/bin/ollama

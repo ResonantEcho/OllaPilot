@@ -9,10 +9,6 @@ Source preview for Apple Silicon Macs running macOS 14 or newer. The SwiftUI das
 3. For new service installations, install native Homebrew from https://brew.sh if missing and reopen OllaPilot.
 4. Click Install under Ollama, then Start. Wait for Online. Install Open WebUI, start it and wait for its API. First launch can require downloads. Show log opens the per-service file. Open WebUI opens your browser. Create the initial administrator account immediately, then download a model from the admin model settings.
 
-## Upgrading from LocalDeck
-
-Quit the previous app before opening OllaPilot. If only `~/Library/Application Support/LocalDeck` exists, OllaPilot continues using that folder for the Python environment, data and logs. Substitute that path in the backup and upgrade instructions below. Moving the environment can break embedded paths. If both folders exist, OllaPilot uses its own folder and leaves the old one untouched. No data is merged or deleted.
-
 ## Behavior and limits
 
 * Ollama is the Homebrew formula, using standard ~/.ollama storage. An existing formula can be started from here. The standalone Ollama.app is detected at standard installation locations and blocks a duplicate install. Quit externally running services at their original launcher. No automatic conversion of pipx, Docker, or desktop apps.
