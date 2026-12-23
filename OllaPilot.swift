@@ -1,7 +1,17 @@
 import SwiftUI
 import AppKit
 
-let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/LocalDeck")
+// Keep existing virtual environments in place because scripts embed absolute paths.
+let root: URL = {
+    let fm = FileManager.default
+    let support = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+    let current = support.appendingPathComponent("OllaPilot")
+    let legacy = support.appendingPathComponent("LocalDeck")
+    if !fm.fileExists(atPath: current.path), fm.fileExists(atPath: legacy.path) {
+        return legacy
+    }
+    return current
+}()
 let helper = Bundle.main.url(forResource: "service", withExtension: "sh")!
 let brew = "/opt/homebrew/bin/brew"
 
@@ -211,7 +221,7 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
             alert.messageText = "Installation is still running"
             alert.informativeText = "Wait for the installer to finish before quitting."
             alert.runModal()
-            sender.windows.first { $0.title == "LocalDeck" }?.makeKeyAndOrderFront(nil)
+            sender.windows.first { $0.title == "OllaPilot" }?.makeKeyAndOrderFront(nil)
             return .terminateCancel
         }
         web.stop()
@@ -222,10 +232,10 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
 
 @main
 @MainActor
-struct LocalDeck: App {
+struct OllaPilot: App {
     @NSApplicationDelegateAdaptor(Lifecycle.self) private var lifecycle
     var body: some Scene {
-        Window("LocalDeck", id: "dashboard") {
+        Window("OllaPilot", id: "dashboard") {
             Dashboard(model: lifecycle.model, web: lifecycle.web)
         }.windowResizability(.contentSize)
     }
@@ -237,14 +247,14 @@ struct Dashboard: View {
     var body: some View {
             let busy = model.installer != nil || web.installer != nil
             VStack(alignment: .leading, spacing: 14) {
-                Text("LocalDeck").font(.largeTitle.bold())
+                Text("OllaPilot").font(.largeTitle.bold())
                 Text("Local AI services  /  This Mac").foregroundStyle(.secondary)
                 if !FileManager.default.isExecutableFile(atPath: brew) {
-                    Link("Install Homebrew first, then reopen LocalDeck", destination: URL(string: "https://brew.sh")!)
+                    Link("Install Homebrew first, then reopen OllaPilot", destination: URL(string: "https://brew.sh")!)
                 }
                 Card(service: model, busy: busy)
                 Card(service: web, busy: busy)
-                Text(busy ? "Keep LocalDeck open until installation finishes." : "Quit stops managed services. External services are monitored only.")
+                Text(busy ? "Keep OllaPilot open until installation finishes." : "Quit stops managed services. External services are monitored only.")
                     .foregroundStyle(.secondary)
             }
             .padding(22).frame(minWidth: 650)

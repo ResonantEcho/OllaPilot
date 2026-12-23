@@ -12,4 +12,4 @@ jobs:
           bash -n service.sh
           plutil -lint Info.plist
           python3 tests/test_services.py
-          xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -O LocalDeck.swift -o /tmp/LocalDeck
+          xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -O OllaPilot.swift -o /tmp/OllaPilot
