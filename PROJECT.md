@@ -42,3 +42,7 @@ Local validation passed 19 isolated tests plus both shell syntax checks. Confirm
 ## Test builds
 
 The workflow retains the OllaPilot-macOS-arm64 artifact for seven days on main. Unzip it once and open the DMG. For local packaging set OLLAPILOT_BUILD_DMG to a new absolute .dmg path when running the verification command. Ad hoc signing does not provide Apple notarization.
+
+## Distribution decision, December 24
+
+Keep development free. Provide a local source build and an ad hoc signed test image. Do not disable Gatekeeper or automate security exceptions. The Homebrew installation authorization is separate from first-launch trust. If public distribution is funded later, use a Developer ID Application certificate, hardened runtime, timestamped signatures and Apple notarization. Staple and validate the ticket, then test a fresh download on a clean Mac before publishing. Keep signing keys out of the repository and untrusted builds.

@@ -10,7 +10,15 @@ Choose **Set up both** to review dependencies and available storage. **Install a
 
 If a step fails, open **Setup log** or the service log and address the reported issue. Retry setup to keep completed installations. Startup checks wait up to about a minute for Ollama and five minutes for WebUI. A timeout does not kill the process. When both APIs respond, use **Open chat**. On a new WebUI installation create your first administrator account promptly.
 
-## Build from source
+## Build locally for personal testing
+
+A downloaded OllaPilot test build may require individual approval in Privacy & Security. Apple checks downloaded applications for a Developer ID signature and notarization. This project currently uses ad hoc signing. A DMG alone does not change that.
+
+To avoid relying on a downloaded executable, use the source build below. It creates a new app on your Mac using Apple's free Command Line Tools. Quit the old app first. If you already have a copy in ~/Applications, move that app aside for rollback. Leave the OllaPilot Application Support directory intact. Open the newly built app from ~/Applications to avoid launching another copy. System or organization policies can still apply.
+
+Leave Gatekeeper enabled. Verify the source before installing. If macOS warns about malware or a damaged app, stop and investigate. See [Apple's app safety guidance](https://support.apple.com/en-us/102445).
+
+### Source build steps
 
 1. Extract the ZIP. Review Install.command and service.sh. In Terminal type `cd `, drag the extracted project folder into the window and press Return.
 2. Run `bash Install.command --check` for a report without building. Run `bash Install.command` to repeat the checks, build the locally signed dashboard in ~/Applications and open it. If Apple Command Line Tools are missing, run `xcode-select --install`, finish setup and retry. This source preview is not notarized.
