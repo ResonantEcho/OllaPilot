@@ -8,9 +8,20 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - run: |
+      - name: Test and verify the application bundle
+        env:
+          OLLAPILOT_BUILD_ZIP: ${{ runner.temp }}/OllaPilot-arm64.zip
+        run: |
           bash -n Install.command
           bash -n service.sh
           plutil -lint Info.plist
-          python3 tests/test_services.py
+          env -u OLLAPILOT_BUILD_ZIP python3 tests/test_services.py
           bash Install.command --verify-build
+      - name: Save macOS test build
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: OllaPilot-macOS-arm64
+          path: ${{ runner.temp }}/OllaPilot-arm64.zip
+          if-no-files-found: error
+          retention-days: 7

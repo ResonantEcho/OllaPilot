@@ -59,6 +59,11 @@ codesign --verify --strict "$app"
 test -x "$app/Contents/MacOS/OllaPilot"
 cmp "$app/Contents/Resources/service.sh" service.sh
 if [ "$mode" = --verify-build ]; then
+    if [ -n "${OLLAPILOT_BUILD_ZIP:-}" ]; then
+        if [ -e "$OLLAPILOT_BUILD_ZIP" ]; then echo "Build archive already exists."; exit 1; fi
+        ditto -c -k --keepParent "$app" "$OLLAPILOT_BUILD_ZIP"
+        unzip -tq "$OLLAPILOT_BUILD_ZIP"
+    fi
     echo "Verified signed OllaPilot bundle and helper."
     exit 0
 fi

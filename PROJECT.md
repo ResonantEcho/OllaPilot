@@ -39,3 +39,7 @@ December 23, 2026. The Linux development run passed shell syntax and 14 isolated
 2. Verify the native bundle and launch it on a clean account. Check missing Homebrew, existing uv, occupied ports, cancellation, first login and the low storage warning.
 3. Confirm a test chat survives restart, external processes survive quit and a damaged test environment displays repair directions. Use disposable data.
 4. Before distribution evaluate signing, notarization, dependency licenses, backup and recovery. No release has been published.
+
+## Test builds
+
+The macOS workflow on main requests a seven-day OllaPilot-macOS-arm64 artifact after the signed bundle passes verification. Extract the artifact and its inner ZIP to preserve the app bundle. This is an ad hoc signed development build without Apple notarization. Check the Actions result for the exact commit before using it. No release is created.
