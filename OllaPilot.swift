@@ -63,10 +63,10 @@ final class Service: ObservableObject {
     var status: String {
         if installer != nil { return "Installing" }
         if stopping { return "Stopping" }
-        if live != nil { return child == nil ? "Online externally" : "Online" }
-        if child != nil { return "Waiting for API" }
+        if live != nil { return child == nil ? "External" : "Online" }
+        if child != nil { return "Starting" }
         if needsRepair { return "Repair needed" }
-        return installed ? "Stopped" : "No managed install"
+        return installed ? "Stopped" : "Not installed"
     }
     var comparison: String {
         if checking { return "Checking…" }
@@ -79,7 +79,10 @@ final class Service: ObservableObject {
         return "Latest listed · " + latest
     }
     func refresh() async {
-        guard !refreshing else { return }
+        if refreshing {
+            while refreshing && !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000) }
+            return
+        }
         refreshing = true
         defer { refreshing = false }
         live = field(await capture(id, "probe"), "version")
@@ -142,109 +145,189 @@ final class Service: ObservableObject {
     }
 }
 
-struct Card: View {
-    @ObservedObject var service: Service
-    let busy: Bool
-    @State private var confirming = false
-    @State private var report = ""
-    @State private var inspecting = false
-    private var budget: Int { service.id == "ollama" ? 2 : 10 }
-    private var blocked: Bool { report.isEmpty || report.contains("Required:") }
-    private func inspect() {
-        inspecting = true
-        report = ""
+
+@MainActor
+final class Setup: ObservableObject {
+    @Published var busy = false
+    @Published var detail = ""
+    let log = root.appendingPathComponent("setup.log")
+
+    func begin(_ model: Service, _ web: Service, install: Bool) {
+        guard !busy else { return }
+        busy = true
         Task {
-            let result = await capture(service.id, "preflight")
-            var details = result ?? ""
-            if details.isEmpty { details = "Required: Unable to check dependencies. Verify the bundled service helper." }
+            defer { busy = false }
+            if install {
+                detail = "Installing missing components…"
+                do {
+                    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                                           attributes: [.posixPermissions: 0o700])
+                    if !FileManager.default.fileExists(atPath: log.path) {
+                        guard FileManager.default.createFile(atPath: log.path, contents: nil,
+                            attributes: [.posixPermissions: 0o600]) else { throw CocoaError(.fileWriteUnknown) }
+                    }
+                    let file = try FileHandle(forWritingTo: log)
+                    defer { try? file.close() }
+                    try file.seekToEnd()
+                    try file.write(contentsOf: Data("\n[\(Date())] Setup\n".utf8))
+                    let p = command("both", "setup")
+                    p.standardOutput = file
+                    p.standardError = file
+                    let success = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+                        p.terminationHandler = { process in done.resume(returning: process.terminationStatus == 0) }
+                        do { try p.run() } catch { done.resume(returning: false) }
+                    }
+                    guard success else { detail = "Setup paused. Check the setup log and retry."; return }
+                } catch { detail = error.localizedDescription; return }
+            }
+            for service in [model, web] {
+                detail = "Starting \(service.title)…"
+                await service.refresh()
+                if service.live != nil { continue }
+                if service.child == nil { service.run("start") }
+                let limit = Date().addingTimeInterval(service.id == "web" ? 300 : 60)
+                while service.live == nil && service.child != nil && Date() < limit {
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    await service.refresh()
+                }
+                guard service.live != nil else {
+                    detail = "\(service.title) did not respond. Check its log."
+                    return
+                }
+            }
+            detail = ""
+        }
+    }
+}
+
+struct Plan: Identifiable {
+    let id: String
+    let title: String
+    let budget: Int
+}
+
+struct InstallSheet: View {
+    let plan: Plan
+    let confirm: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var report = ""
+    @State private var inspecting = true
+    @State private var pass = 0
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Label(plan.title, systemImage: "square.and.arrow.down").font(.title2.bold())
+            Text("Allow about \(plan.budget) GB for apps and dependencies. Models and personal data are extra.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if plan.id == "both" {
+                Text("After installation, OllaPilot starts the local services in order. External services stay under their current management.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if inspecting {
+                ProgressView("Checking dependencies and storage…").frame(height: 170)
+            } else {
+                ScrollView {
+                    Text(report).lineSpacing(4).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: 220)
+                if report.contains("https://brew.sh") {
+                    Link("Get Homebrew", destination: URL(string: "https://brew.sh")!)
+                }
+            }
+            HStack {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Check again") { inspecting = true; pass += 1 }.disabled(inspecting)
+                Button(plan.id == "both" ? "Install and start" : "Install") {
+                    dismiss()
+                    confirm()
+                }.buttonStyle(.borderedProminent)
+                    .disabled(inspecting || report.isEmpty || report.contains("Required:"))
+            }
+        }.padding(24).frame(width: 510)
+        .task(id: pass) {
+            var result = await capture(plan.id, "preflight") ?? ""
+            if result.isEmpty { result = "Required: Unable to check dependencies. Verify the bundled helper." }
             let home = FileManager.default.homeDirectoryForCurrentUser
             if let bytes = try? home.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity {
-                let free = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .decimal)
-                details += "\n\nAvailable on home volume: " + free
-                if bytes < budget * 1_000_000_000 {
-                    details += "\nLow space: Free up space before installing to reduce the risk of failure."
-                }
-            } else { details += "\n\nAvailable storage could not be determined." }
-            report = details
+                result += "\n\nAvailable on this Mac: " + ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .decimal)
+                if bytes < plan.budget * 1_000_000_000 { result += "\nLow storage. Free up space before continuing." }
+            } else { result += "\nStorage estimate unavailable." }
+            report = result
             inspecting = false
         }
     }
+}
+
+struct Card: View {
+    @ObservedObject var service: Service
+    let busy: Bool
+    @Binding var plan: Plan?
+    private var engine: Bool { service.id == "ollama" }
+    private var tint: Color { engine ? .indigo : .teal }
+    private var endpoint: String { service.address + (engine ? "/api" : "") }
+    private var statusColor: Color {
+        if service.needsRepair || service.stopping { return .orange }
+        if service.live != nil { return .green }
+        return service.child != nil || service.installer != nil ? .blue : .secondary
+    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Image(systemName: service.id == "web" ? "bubble.left.and.bubble.right" : "cpu")
-                    .foregroundStyle(Color.accentColor)
-                Text(service.title).font(.title2.bold())
-                if let version = service.live ?? (service.local.isEmpty ? nil : service.local) {
-                    Text(version).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image(systemName: engine ? "cpu" : "bubble.left.and.bubble.right.fill")
+                    .font(.title2).foregroundStyle(tint).frame(width: 44, height: 44)
+                    .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text(service.title).font(.title3.bold())
+                        Text(service.live ?? service.local).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    Text(engine ? "Model server" : "Chat workspace").foregroundStyle(.secondary)
                 }
                 Spacer()
-                Circle().fill(service.live == nil ? Color.gray : Color.green).frame(width: 9, height: 9)
-                Text(service.status)
+                HStack(spacing: 6) {
+                    Circle().fill(statusColor).frame(width: 7, height: 7)
+                    Text(service.status).font(.callout.weight(.medium))
+                }.padding(.vertical, 5).padding(.horizontal, 10).background(statusColor.opacity(0.12), in: Capsule())
             }
             HStack {
-                let endpoint = service.address + (service.id == "ollama" ? "/api" : "")
-                Text(endpoint).font(.system(.body, design: .monospaced)).textSelection(.enabled)
-                Button("Copy") {
+                Text(endpoint).font(.callout.monospaced()).textSelection(.enabled)
+                Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(endpoint, forType: .string)
-                }.buttonStyle(.link)
+                } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.borderless)
+                    .help("Copy local address").accessibilityLabel("Copy local address")
                 Spacer()
-                Text(service.comparison).foregroundStyle(.secondary)
+                Text(service.comparison).font(.callout).foregroundStyle(.secondary)
             }
-            HStack {
-                if service.child != nil {
-                    Button("Stop", role: .destructive) { service.stop() }.disabled(service.stopping)
-                } else if service.live == nil {
-                    if service.installed {
-                        Button("Start") { service.run("start") }.buttonStyle(.borderedProminent)
-                    } else {
-                        Button(service.needsRepair ? "Repair instructions" : "Install") {
-                            confirming = true
-                            inspect()
-                        }.buttonStyle(.borderedProminent).disabled(busy || inspecting)
-                        Text("Allow ~\(budget) GB").font(.callout).foregroundStyle(.secondary)
+            Divider()
+            HStack(spacing: 12) {
+                Group {
+                    if service.child != nil {
+                        Button("Stop", role: .destructive) { service.stop() }.disabled(service.stopping)
+                    } else if service.live == nil {
+                        if service.installed {
+                            Button("Start") { service.run("start") }.buttonStyle(.borderedProminent)
+                        } else {
+                            Button(service.needsRepair ? "Repair instructions" : "Install") {
+                                plan = Plan(id: service.id, title: "Install " + service.title, budget: engine ? 2 : 10)
+                            }.buttonStyle(.borderedProminent)
+                            Text(engine ? "Allow ~2 GB" : "Allow ~10 GB").foregroundStyle(.secondary)
+                        }
                     }
+                }.disabled(busy)
+                if service.live != nil {
+                    Link(engine ? "View models" : "Open WebUI", destination: URL(string: service.address + (engine ? "/api/tags" : "/"))!)
                 }
-                Link(service.id == "web" ? "Open WebUI" : "View models", destination: URL(string: service.address + (service.id == "web" ? "/" : "/api/tags"))!)
-                    .disabled(service.live == nil)
                 Spacer()
                 Button("Show log") { NSWorkspace.shared.open(service.log) }
                     .disabled(!FileManager.default.fileExists(atPath: service.log.path))
-                Button("Check for updates") { Task { await service.check() } }
-                    .disabled(service.checking || busy)
+                Button("Check for updates") { Task { await service.check() } }.disabled(service.checking || busy)
             }
             if !service.message.isEmpty { Text(service.message).font(.callout).textSelection(.enabled) }
         }
         .padding(18)
-        .background(.background, in: RoundedRectangle(cornerRadius: 15))
-        .sheet(isPresented: $confirming) {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Install " + service.title).font(.title2.bold())
-                Text("Allow about \(budget) GB for installation and dependencies. This estimate excludes model downloads and future user data.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if inspecting {
-                    ProgressView("Checking dependencies and storage…")
-                } else {
-                    ScrollView {
-                        Text(report).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                    }.frame(height: 190)
-                    if report.contains("https://brew.sh") {
-                        Link("Get Homebrew", destination: URL(string: "https://brew.sh")!)
-                    }
-                }
-                HStack {
-                    Button("Cancel") { confirming = false }.keyboardShortcut(.cancelAction)
-                    Spacer()
-                    Button("Check again") { inspect() }.disabled(inspecting)
-                    Button("Install " + service.title) {
-                        confirming = false
-                        service.run("install")
-                    }.buttonStyle(.borderedProminent)
-                    .disabled(inspecting || blocked || busy || service.installed || service.live != nil)
-                }
-            }.padding(24).frame(width: 490)
-        }
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(.primary.opacity(0.08)))
+        .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
         .task {
             while !Task.isCancelled {
                 await service.refresh()
@@ -253,14 +336,14 @@ struct Card: View {
         }
     }
 }
-
 @MainActor
 final class Lifecycle: NSObject, NSApplicationDelegate {
     let model = Service(true)
     let web = Service(false)
+    let setup = Setup()
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if model.installer != nil || web.installer != nil {
+        if setup.busy || model.installer != nil || web.installer != nil {
             let alert = NSAlert()
             alert.messageText = "Installation is still running"
             alert.informativeText = "Wait for the installer to finish before quitting."
@@ -280,7 +363,7 @@ struct OllaPilot: App {
     @NSApplicationDelegateAdaptor(Lifecycle.self) private var lifecycle
     var body: some Scene {
         Window("OllaPilot", id: "dashboard") {
-            Dashboard(model: lifecycle.model, web: lifecycle.web)
+            Dashboard(model: lifecycle.model, web: lifecycle.web, setup: lifecycle.setup)
         }.windowResizability(.contentSize)
     }
 }
@@ -288,17 +371,90 @@ struct OllaPilot: App {
 struct Dashboard: View {
     @ObservedObject var model: Service
     @ObservedObject var web: Service
-    var body: some View {
-            let busy = model.installer != nil || web.installer != nil
-            VStack(alignment: .leading, spacing: 14) {
-                Text("OllaPilot").font(.largeTitle.bold())
-                Text("Local AI services  /  This Mac").foregroundStyle(.secondary)
-                Card(service: model, busy: busy)
-                Card(service: web, busy: busy)
-                Text(busy ? "Keep OllaPilot open until installation finishes." : "Quit stops managed services. External services are monitored only.")
-                    .foregroundStyle(.secondary)
+    @ObservedObject var setup: Setup
+    @State private var plan: Plan?
+    @State private var ready = false
+
+    private var busy: Bool { setup.busy || model.installer != nil || web.installer != nil }
+    private var budget: Int {
+        (model.installed || model.live != nil ? 0 : 2) + (web.installed || web.live != nil ? 0 : 10)
+    }
+    private var online: Bool { model.live != nil && web.live != nil }
+    private var subtitle: String {
+        if !ready { return "Checking this Mac…" }
+        if setup.busy { return setup.detail }
+        if busy { return "Installing \(model.installer != nil ? model.title : web.title)…" }
+        if online { return "Both services online" }
+        if budget > 0 { return "Complete setup  ·  Allow ~\(budget) GB" }
+        return "Local AI  ·  \([model.live, web.live].compactMap { $0 }.count) of 2 online"
+    }
+    private var banner: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "location.north.fill").font(.system(size: 28, weight: .bold))
+                .rotationEffect(.degrees(32)).foregroundStyle(.white)
+                .frame(width: 54, height: 54)
+                .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.25)))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("OllaPilot").font(.system(size: 26, weight: .bold, design: .rounded))
+                Text(subtitle).font(.callout).foregroundStyle(.white.opacity(0.9))
+            }.foregroundStyle(.white)
+            Spacer()
+            if busy || !ready {
+                ProgressView().controlSize(.small).colorScheme(.dark)
+            } else {
+                Button {
+                    if online {
+                        NSWorkspace.shared.open(URL(string: web.address)!)
+                    } else if budget > 0 {
+                        plan = Plan(id: "both", title: "Set up both services", budget: budget)
+                    } else { setup.begin(model, web, install: false) }
+                } label: {
+                    Label(online ? "Open chat" : (budget > 0 ? "Set up both" : "Start services"),
+                          systemImage: online ? "arrow.up.right" : (budget > 0 ? "arrow.down.circle" : "play.fill"))
+                        .font(.headline).padding(.horizontal, 14).padding(.vertical, 9)
+                        .foregroundStyle(Color(red: 0.10, green: 0.17, blue: 0.36))
+                        .background(.white, in: Capsule())
+                }.buttonStyle(.plain).disabled(model.stopping || web.stopping)
             }
-            .padding(22).frame(minWidth: 650)
-            .interactiveDismissDisabled(busy)
+        }
+        .padding(22)
+        .background(LinearGradient(colors: [Color(red: 0.13, green: 0.15, blue: 0.38),
+            Color(red: 0.22, green: 0.28, blue: 0.61), Color(red: 0.04, green: 0.40, blue: 0.48)],
+            startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 20))
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            banner
+            if !setup.busy && !setup.detail.isEmpty && !online {
+                Label(setup.detail, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            }
+            Card(service: model, busy: busy || !ready, plan: $plan)
+            Card(service: web, busy: busy || !ready, plan: $plan)
+            HStack {
+                Label(busy ? "Keep OllaPilot open during setup." : "Quitting stops services started here.",
+                      systemImage: "info.circle").foregroundStyle(.secondary)
+                Spacer()
+                if FileManager.default.fileExists(atPath: setup.log.path) {
+                    Button("Setup log") { NSWorkspace.shared.open(setup.log) }.buttonStyle(.link)
+                }
+            }.font(.callout).padding(.horizontal, 4)
+        }
+        .padding(20).frame(width: 700)
+        .background(LinearGradient(colors: [Color.indigo.opacity(0.09), Color.teal.opacity(0.055)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+        .interactiveDismissDisabled(busy)
+        .task {
+            await model.refresh()
+            await web.refresh()
+            ready = true
+        }
+        .sheet(item: $plan) { selected in
+            InstallSheet(plan: selected) {
+                guard !busy else { return }
+                if selected.id == "both" { setup.begin(model, web, install: true) }
+                else { (selected.id == "ollama" ? model : web).run("install") }
+            }
+        }
     }
 }

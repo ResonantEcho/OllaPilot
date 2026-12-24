@@ -8,15 +8,13 @@ brew=/opt/homebrew/bin/brew
 root="$HOME/Library/Application Support/OllaPilot"
 ollama=/opt/homebrew/opt/ollama/bin/ollama
 web="$root/env/bin/open-webui"
-if [ "$1" = ollama ]; then
-    binary="$ollama"
-    port=11434
-elif [ "$1" = web ]; then
-    binary="$web"
-    port=8080
-else
-    exit 64
-fi
+select_service() {
+    case "$1" in
+        ollama) binary="$ollama"; port=11434; label=Ollama ;;
+        web) binary="$web"; port=8080; label="Open WebUI" ;;
+        *) exit 64 ;;
+    esac
+}
 free_port() {
     if nc -z -w 1 127.0.0.1 "$port"; then
         echo "Port $port is occupied. Stop its owner first." >&2
@@ -78,6 +76,49 @@ check_install() {
     fi
     return "$blocked"
 }
+compatible_endpoint() {
+    local response version
+    response=$(curl -q --noproxy '*' --max-time 2 --max-filesize 65536 -fsS "http://127.0.0.1:$port/api/version") || return 1
+    version=$(printf '%s' "$response" | plutil -extract version raw -expect string -o - - 2>/dev/null) || return 1
+    [ -n "$version" ]
+}
+setup_pair() {
+    local id failed=0
+    local pending=()
+    for id in ollama web; do
+        select_service "$id"
+        echo "$label"
+        if nc -z -w 1 127.0.0.1 "$port" 2>/dev/null; then
+            if compatible_endpoint; then
+                echo "Skip: $label is already running on port $port."
+            else
+                echo "Required: Port $port is occupied without a compatible version response. Stop its owner and retry."
+                failed=1
+            fi
+        elif [ -x "$binary" ] && { [ "$id" = ollama ] || web_version >/dev/null 2>&1; }; then
+            echo "Skip: $label is already installed."
+        elif check_install "$id"; then
+            pending+=("$id")
+        else
+            failed=1
+        fi
+    done
+    if [ "$1" = preflight ]; then return 0; fi
+    if [ "$failed" -ne 0 ]; then return 1; fi
+    # Each installer rechecks its service to catch changes since the combined plan.
+    if [ "${#pending[@]}" -gt 0 ]; then
+        for id in "${pending[@]}"; do
+            /bin/bash "$0" "$id" install || { echo "Required: $id installation failed. Check the setup log and retry."; return 1; }
+        done
+    fi
+}
+if [ "$1" = both ]; then
+    case "$2" in
+        preflight|setup) setup_pair "$2"; exit $? ;;
+        *) exit 64 ;;
+    esac
+fi
+select_service "$1"
 case "$2" in
     preflight)
         # Report blockers as text to the dashboard. Installation enforces the same checks.

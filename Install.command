@@ -59,10 +59,19 @@ codesign --verify --strict "$app"
 test -x "$app/Contents/MacOS/OllaPilot"
 cmp "$app/Contents/Resources/service.sh" service.sh
 if [ "$mode" = --verify-build ]; then
-    if [ -n "${OLLAPILOT_BUILD_ZIP:-}" ]; then
-        if [ -e "$OLLAPILOT_BUILD_ZIP" ]; then echo "Build archive already exists."; exit 1; fi
-        ditto -c -k --keepParent "$app" "$OLLAPILOT_BUILD_ZIP"
-        unzip -tq "$OLLAPILOT_BUILD_ZIP"
+    if [ -n "${OLLAPILOT_BUILD_DMG:-}" ]; then
+        output="$OLLAPILOT_BUILD_DMG"
+        if [ -e "$output" ] || [ -L "$output" ]; then echo "Build image already exists."; exit 1; fi
+        payload="$tmp/payload"
+        mkdir "$payload"
+        mv "$app" "$payload/OllaPilot.app"
+        ln -s /Applications "$payload/Applications"
+        image="$tmp/OllaPilot.dmg"
+        hdiutil create -volname OllaPilot -srcfolder "$payload" -fs HFS+ -format UDZO "$image"
+        hdiutil verify "$image"
+        mv -n "$image" "$output"
+        test ! -e "$image"
+        echo "Verified disk image: $output"
     fi
     echo "Verified signed OllaPilot bundle and helper."
     exit 0

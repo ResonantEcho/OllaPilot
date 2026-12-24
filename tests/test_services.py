@@ -92,6 +92,35 @@ class Services(unittest.TestCase):
         self.assertIn('Verified signed',result.stdout)
         self.assertFalse((self.home/'Applications').exists())
         self.assertFalse(list(self.home.glob('.OllaPilot.*')))
+    def test_setup_order_and_retry(self):
+        self.assertNotIn("Required:", self.call("both","preflight"))
+        self.assertFalse((self.home/'Library').exists())
+        self.assertFalse((self.home/'bin/ollama').exists())
+        output = self.call("both","setup")
+        self.assertLess(output.index("brew install ollama"), output.index("pip install"))
+        (self.home/'bin/brew').unlink()
+        (self.home/'bin/uv').unlink()
+        self.assertEqual(self.call("both","setup").count("already installed"),2)
+        self.call("both","start",False)
+    def test_setup_blocker_prevents_first_install(self):
+        self.stub('../Library/Application Support/OllaPilot/env/bin/open-webui','exit 0')
+        self.assertIn("Required: Open WebUI is incomplete", self.call("both","preflight"))
+        self.call("both","setup",False)
+        self.assertFalse((self.home/'bin/ollama').exists())
+    def test_setup_external_endpoint(self):
+        self.stub('nc','[ "${!#}" = 11434 ]')
+        self.stub('plutil',"""if [ "$(cat)" = '{"version":"1.0"}' ]; then echo 1.0; else exit 1; fi""")
+        self.assertIn("Required: Port 11434",self.call("both","setup",False))
+        self.assertFalse((self.home/'Library').exists())
+        self.stub('curl',"""echo '{"version":"1.0"}' """)
+        output=self.call("both","setup")
+        self.assertIn('Ollama is already running',output)
+        self.assertIn('pip install',output)
+        self.assertFalse((self.home/'bin/ollama').exists())
+    def test_setup_stops_on_first_failure(self):
+        self.stub('brew','[ "$1" = --version ]')
+        self.assertIn("installation failed", self.call("both","setup",False))
+        self.assertFalse((self.home/'Library/Application Support/OllaPilot/env').exists())
     def test_recheck(self):
         self.assertNotIn("Required:",self.call("ollama","preflight"))
         self.env["TAKEN"]="0"

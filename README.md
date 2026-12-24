@@ -1,8 +1,16 @@
-# OllaPilot 0.1
+# OllaPilot 0.2
 
 Source preview for Apple Silicon Macs running macOS 14 or newer. The SwiftUI dashboard uses a small Bash helper. No Docker, Rust toolchain or web server is needed for the dashboard. Inspired by https://github.com/andrewpayne68/ollama-openwebui-macos26. Independently implemented.
 
-## Install
+## Install the test build
+
+Open [macOS builds](https://github.com/ResonantEcho/OllaPilot/actions/workflows/mac.yml) while signed in and choose a successful main build from version 0.2 onward. Download the OllaPilot-macOS-arm64 artifact. Extract the ZIP, open the DMG, and drag OllaPilot into Applications. Quit any older instance first. The app is ad hoc signed and has no Apple notarization.
+
+Choose **Set up both** to review dependencies and available storage. **Install and start** checks both services before changing packages, installs only missing components, waits for Ollama, then starts Open WebUI. Homebrew setup remains a separate step if needed. Use **Check again** after installing it. The dashboard also supports individual installs. No models are downloaded by OllaPilot.
+
+If a step fails, open **Setup log** or the service log and address the reported issue. Retry setup to keep completed installations. Startup checks wait up to about a minute for Ollama and five minutes for WebUI. A timeout does not kill the process. When both APIs respond, use **Open chat**. On a new WebUI installation create your first administrator account promptly.
+
+## Build from source
 
 1. Extract the ZIP. Review Install.command and service.sh. In Terminal type `cd `, drag the extracted project folder into the window and press Return.
 2. Run `bash Install.command --check` for a report without building. Run `bash Install.command` to repeat the checks, build the locally signed dashboard in ~/Applications and open it. If Apple Command Line Tools are missing, run `xcode-select --install`, finish setup and retry. This source preview is not notarized.
@@ -23,4 +31,4 @@ Allow roughly 2 GB for the Ollama server and 10 GB for Open WebUI with Python an
 
 ## Verification
 
-Run `python3 tests/test_services.py` for isolated command tests. The GitHub Actions workflow requests a signed bundle check on macOS. Run `bash Install.command --verify-build` on an Apple Silicon Mac to verify without installing. See [PROJECT.md](PROJECT.md) for the engineering handoff. It does not install packages. Before release test a clean Mac, a busy port, first login, model listing, stop and restart with retained chat history, external process survival, offline checks and quit. Native compilation and live service tests are pending.
+Run `python3 tests/test_services.py` for isolated command tests. The GitHub Actions workflow requests a signed bundle check on macOS. Run `bash Install.command --verify-build` on an Apple Silicon Mac to verify without installing. See [PROJECT.md](PROJECT.md) for the engineering handoff. It does not install packages. Before release test a clean Mac, a busy port, first login, model listing, stop and restart with retained chat history, external process survival, offline checks and quit. Check the latest workflow for native compilation. Live service testing is separate.

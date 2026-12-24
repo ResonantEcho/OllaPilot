@@ -2,7 +2,7 @@
 
 ## Current state
 
-OllaPilot 0.1 is a source preview. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
+OllaPilot 0.2 is a development build. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
 
 ## Decisions
 
@@ -33,13 +33,12 @@ The second command builds, signs and checks a temporary app, compares the bundle
 
 ## Progress and next checks
 
-December 23, 2026. The Linux development run passed shell syntax and 14 isolated tests. These use substitute tools for macOS, Homebrew and uv. No native build was established. The GitHub connector reported no workflow runs for 6b5e9d5. The cause is unknown.
+December 24, 2026. GitHub's Actions page confirmed native build 6 succeeded even though the connector showed no runs. Check the Actions page directly when results disagree. The user reported the earlier build appeared to work.
 
-1. Review the latest GitHub Actions result. If absent, inspect Actions permissions and runner availability before drawing conclusions. Keep paid usage disabled unless authorized.
-2. Verify the native bundle and launch it on a clean account. Check missing Homebrew, existing uv, occupied ports, cancellation, first login and the low storage warning.
-3. Confirm a test chat survives restart, external processes survive quit and a damaged test environment displays repair directions. Use disposable data.
-4. Before distribution evaluate signing, notarization, dependency licenses, backup and recovery. No release has been published.
+Version 0.2 adds a combined preflight, sequential installation, managed startup with API readiness checks, adaptive dashboard controls and a verified disk image workflow. The setup log is separate from each service log. Reuse compatible existing services. Never remove completed installs on partial failure. Allow retries after user fixes. Keep Homebrew installation explicit because it can require system permissions.
+
+Local validation passed 18 isolated tests plus both shell syntax checks. Confirm native build results on the commit's Actions page. Test the disk image in Finder, light and dark appearances, missing Homebrew, interrupted installs, occupied ports, first admin login, external service survival, quit and chat persistence on a disposable Mac account before release.
 
 ## Test builds
 
-The macOS workflow on main requests a seven-day OllaPilot-macOS-arm64 artifact after the signed bundle passes verification. Extract the artifact and its inner ZIP to preserve the app bundle. This is an ad hoc signed development build without Apple notarization. Check the Actions result for the exact commit before using it. No release is created.
+The workflow retains the OllaPilot-macOS-arm64 artifact for seven days on main. Unzip it once and open the DMG. For local packaging set OLLAPILOT_BUILD_DMG to a new absolute .dmg path when running the verification command. Ad hoc signing does not provide Apple notarization.

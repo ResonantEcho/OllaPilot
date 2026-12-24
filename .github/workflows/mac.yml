@@ -8,20 +8,21 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Test and verify the application bundle
+      - name: Verify the application bundle and build the disk image
         env:
-          OLLAPILOT_BUILD_ZIP: ${{ runner.temp }}/OllaPilot-arm64.zip
+          OLLAPILOT_BUILD_DMG: ${{ runner.temp }}/OllaPilot-arm64.dmg
         run: |
           bash -n Install.command
           bash -n service.sh
           plutil -lint Info.plist
-          env -u OLLAPILOT_BUILD_ZIP python3 tests/test_services.py
+          env -u OLLAPILOT_BUILD_DMG python3 tests/test_services.py
           bash Install.command --verify-build
-      - name: Save macOS test build
+      - name: Save macOS test disk image
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: OllaPilot-macOS-arm64
-          path: ${{ runner.temp }}/OllaPilot-arm64.zip
+          path: ${{ runner.temp }}/OllaPilot-arm64.dmg
           if-no-files-found: error
+          compression-level: 0
           retention-days: 7
