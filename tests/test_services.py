@@ -17,7 +17,8 @@ class Services(unittest.TestCase):
             .replace('/Applications/Ollama.app', '/FakeApps/Ollama.app'))
         self.stub('nc','exit ${TAKEN:-1}')
         self.stub('brew','if [ "$1" = --version ]; then exit 0; fi; echo "brew $*"; touch "$HOME/bin/ollama"; chmod +x "$HOME/bin/ollama"')
-        self.stub('uv','if [ "$1" = --version ]; then exit 0; fi; if [ "$1" = python ]; then exit 1; fi; echo "$*"; mkdir -p env/bin; touch env/bin/open-webui; chmod +x env/bin/open-webui')
+        self.stub('uv','if [ "$1" = --version ]; then exit 0; fi; if [ "$1" = python ]; then exit 1; fi; echo "$*"; mkdir -p env/bin; cp "$HOME/bin/fake-python" env/bin/python; touch env/bin/open-webui; chmod +x env/bin/open-webui')
+        self.stub('fake-python','echo 0.9.1')
         self.stub('curl','echo "$*"')
     def stub(self,name,body):
         f=self.home/'bin'/name
@@ -71,6 +72,26 @@ class Services(unittest.TestCase):
         self.assertIn("damaged",self.call("web","preflight"))
         self.call("web","install",False)
         self.assertTrue(env.exists())
+    def test_stale_web_launcher(self):
+        self.stub('../Library/Application Support/OllaPilot/env/bin/open-webui','exit 0')
+        self.assertIn("incomplete",self.call("web","preflight"))
+        self.call("web","start",False)
+        self.stub('../Library/Application Support/OllaPilot/env/bin/python','exit 1')
+        self.call("web","version",False)
+        self.assertIn("Keep the data folder",self.call("web","preflight"))
+    def test_bundle_check_never_installs(self):
+        self.stub('uname','if [ "$1" = -s ]; then echo Darwin; else echo arm64; fi')
+        self.stub('sw_vers','echo 14.0')
+        self.stub('xcode-select','exit 0')
+        self.stub('xcrun','if [ "$2" = -swift-version ]; then out="${!#}"; touch "$out"; chmod +x "$out"; fi')
+        self.stub('codesign','exit 0')
+        self.stub('open','exit 1')
+        env = dict(self.env,PATH=str(self.home/'bin')+':/usr/bin:/bin',TMPDIR=str(self.home))
+        result=subprocess.run(['bash',source/'Install.command','--verify-build'],env=env,capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn('Verified signed',result.stdout)
+        self.assertFalse((self.home/'Applications').exists())
+        self.assertFalse(list(self.home.glob('.OllaPilot.*')))
     def test_recheck(self):
         self.assertNotIn("Required:",self.call("ollama","preflight"))
         self.env["TAKEN"]="0"
@@ -94,8 +115,8 @@ class Services(unittest.TestCase):
         for key in ('CFBundleName', 'CFBundleExecutable'):
             self.assertEqual(info[key], 'OllaPilot')
         self.assertTrue((source/'OllaPilot.swift').is_file())
-        for path in ('Install.command', '.github/workflows/mac.yml'):
-            self.assertIn('OllaPilot.swift', (source/path).read_text())
+        self.assertIn('OllaPilot.swift', (source/'Install.command').read_text())
+        self.assertIn('bash Install.command --verify-build', (source/'.github/workflows/mac.yml').read_text())
     def test_collisions(self):
         self.env['TAKEN']='0'
         for id in ('ollama','web'):

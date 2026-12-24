@@ -23,4 +23,4 @@ Allow roughly 2 GB for the Ollama server and 10 GB for Open WebUI with Python an
 
 ## Verification
 
-Run `python3 tests/test_services.py` for isolated command tests. The included GitHub Actions workflow compiles Swift on macOS when pushed. It does not install packages. Before release test a clean Mac, a busy port, first login, model listing, stop and restart with retained chat history, external process survival, offline checks and quit. Native compilation and live service tests are pending.
+Run `python3 tests/test_services.py` for isolated command tests. The GitHub Actions workflow requests a signed bundle check on macOS. Run `bash Install.command --verify-build` on an Apple Silicon Mac to verify without installing. See [PROJECT.md](PROJECT.md) for the engineering handoff. It does not install packages. Before release test a clean Mac, a busy port, first login, model listing, stop and restart with retained chat history, external process survival, offline checks and quit. Native compilation and live service tests are pending.

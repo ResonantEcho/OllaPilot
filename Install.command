@@ -2,6 +2,11 @@
 set -eu
 cd "$(dirname "$0")"
 echo "OllaPilot • Checking this Mac"
+mode=${1:-install}
+case "$mode" in
+    install|--check|--verify-build) ;;
+    *) echo "Usage: bash Install.command [--check|--verify-build]"; exit 64 ;;
+esac
 blocked=0
 missing() { echo "Required: $*"; blocked=1; }
 if [ "$(uname -s)" != Darwin ]; then
@@ -25,17 +30,24 @@ else
 fi
 if ! command -v codesign >/dev/null; then missing "macOS codesign is unavailable. Check your system tools and PATH."; fi
 dest="$HOME/Applications/OllaPilot.app"
-if [ -e "$dest" ]; then missing "Move the existing $dest aside before reinstalling."; fi
-if [ -e "$HOME/Applications" ] && { [ ! -d "$HOME/Applications" ] || [ ! -w "$HOME/Applications" ]; }; then
-    missing "Check write access to $HOME/Applications."
+if [ "$mode" != --verify-build ]; then
+    if [ -e "$dest" ]; then missing "Move the existing $dest aside before reinstalling."; fi
+    if [ -e "$HOME/Applications" ] && { [ ! -d "$HOME/Applications" ] || [ ! -w "$HOME/Applications" ]; }; then
+        missing "Check write access to $HOME/Applications."
+    fi
 fi
 if [ -x /opt/homebrew/bin/brew ]; then echo "Detected: Homebrew"
 else echo "Optional: Homebrew is needed to install Ollama or missing uv. See https://brew.sh"; fi
 if [ "$blocked" -ne 0 ]; then echo "Resolve the required items above and rerun this installer."; exit 1; fi
 echo "OllaPilot build requirements passed."
 if [ "${1:-}" = --check ]; then exit 0; fi
-mkdir -p "$HOME/Applications"
-tmp=$(mktemp -d "$HOME/Applications/.OllaPilot.XXXXXX")
+if [ "$mode" = --verify-build ]; then
+    staging="${TMPDIR:-/tmp}"
+else
+    staging="$HOME/Applications"
+    mkdir -p "$staging"
+fi
+tmp=$(mktemp -d "$staging/.OllaPilot.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 app="$tmp/OllaPilot.app"
 mkdir -p "$app/Contents/"{MacOS,Resources}
@@ -44,6 +56,12 @@ cp service.sh "$app/Contents/Resources/"
 xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -O OllaPilot.swift -o "$app/Contents/MacOS/OllaPilot"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
+test -x "$app/Contents/MacOS/OllaPilot"
+cmp "$app/Contents/Resources/service.sh" service.sh
+if [ "$mode" = --verify-build ]; then
+    echo "Verified signed OllaPilot bundle and helper."
+    exit 0
+fi
 if [ -e "$dest" ]; then
     echo "Move the existing $dest aside before reinstalling."
     exit 1

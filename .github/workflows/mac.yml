@@ -4,6 +4,7 @@ permissions:
   contents: read
 jobs:
   build:
+    timeout-minutes: 10
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -12,4 +13,4 @@ jobs:
           bash -n service.sh
           plutil -lint Info.plist
           python3 tests/test_services.py
-          xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -O OllaPilot.swift -o /tmp/OllaPilot
+          bash Install.command --verify-build

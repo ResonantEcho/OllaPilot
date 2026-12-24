@@ -44,6 +44,7 @@ final class Service: ObservableObject {
     let binary: String
     var log: URL { root.appendingPathComponent(id + ".log") }
     @Published var installed = false
+    @Published var needsRepair = false
     @Published var local = ""
     @Published var live: String?
     @Published var latest = ""
@@ -64,6 +65,7 @@ final class Service: ObservableObject {
         if stopping { return "Stopping" }
         if live != nil { return child == nil ? "Online externally" : "Online" }
         if child != nil { return "Waiting for API" }
+        if needsRepair { return "Repair needed" }
         return installed ? "Stopped" : "No managed install"
     }
     var comparison: String {
@@ -81,11 +83,15 @@ final class Service: ObservableObject {
         refreshing = true
         defer { refreshing = false }
         live = field(await capture(id, "probe"), "version")
-        installed = FileManager.default.isExecutableFile(atPath: binary)
-        if !installed { local = "" }
-        if installed && local.isEmpty && installer == nil {
+        guard installer == nil else { return }
+        let executable = FileManager.default.isExecutableFile(atPath: binary)
+        if !executable { local = "" }
+        if executable && local.isEmpty {
             local = await capture(id, "version") ?? ""
         }
+        needsRepair = id == "web" && executable && (local.isEmpty ||
+            !FileManager.default.isExecutableFile(atPath: root.appendingPathComponent("env/bin/python").path))
+        installed = executable && !needsRepair
     }
     func check() async {
         checking = true
@@ -118,6 +124,7 @@ final class Service: ObservableObject {
                     if install { self.installer = nil; self.local = "" }
                     else { self.child = nil; self.stopping = false }
                     if !expected && finished.terminationStatus != 0 {
+                        self.local = ""
                         self.message = "Command failed (\(finished.terminationStatus)). See log for details."
                     } else if install { self.message = "Installation complete." }
                     await self.refresh()
@@ -192,7 +199,7 @@ struct Card: View {
                     if service.installed {
                         Button("Start") { service.run("start") }.buttonStyle(.borderedProminent)
                     } else {
-                        Button("Install") {
+                        Button(service.needsRepair ? "Repair instructions" : "Install") {
                             confirming = true
                             inspect()
                         }.buttonStyle(.borderedProminent).disabled(busy || inspecting)
