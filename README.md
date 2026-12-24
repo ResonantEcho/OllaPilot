@@ -5,9 +5,13 @@ Source preview for Apple Silicon Macs running macOS 14 or newer. The SwiftUI das
 ## Install
 
 1. Extract the ZIP. Review Install.command and service.sh. In Terminal type `cd `, drag the extracted project folder into the window and press Return.
-2. Run `bash Install.command`. If prompted to install Apple's command line tools, finish that installation and repeat the command. This builds an ad hoc signed app in ~/Applications and opens it. The distribution is source only and has no Apple notarization.
-3. For new service installations, install native Homebrew from https://brew.sh if missing and reopen OllaPilot.
-4. Click Install under Ollama, then Start. Wait for Online. Install Open WebUI, start it and wait for its API. First launch can require downloads. Show log opens the per-service file. Open WebUI opens your browser. Create the initial administrator account immediately, then download a model from the admin model settings.
+2. Run `bash Install.command --check` for a report without building. Run `bash Install.command` to repeat the checks, build the locally signed dashboard in ~/Applications and open it. If Apple Command Line Tools are missing, run `xcode-select --install`, finish setup and retry. This source preview is not notarized.
+3. Select **Install** beside a service to review its requirements, storage budget and available home volume space. **Get Homebrew** opens https://brew.sh if needed. Complete Homebrew setup and select **Check again**. Open WebUI can use an existing uv without Homebrew. Confirm installation only after reviewing the plan.
+4. Install Ollama, then click Start. Wait for Online. Install Open WebUI, start it and wait for its API. First launch can require downloads. Show log opens the per-service file. Open WebUI opens your browser. Create the initial administrator account immediately, then download a model from the admin model settings.
+
+## Storage estimates
+
+Allow roughly 2 GB for the Ollama server and 10 GB for Open WebUI with Python and dependencies. These are planning allowances, not measured package sizes or minimum requirements. Versions, shared packages, caches and temporary files affect usage. Budget separately for Apple developer tools, Homebrew itself, models and user data. Low space triggers a warning. Missing requirements block installation until resolved.
 
 ## Behavior and limits
 

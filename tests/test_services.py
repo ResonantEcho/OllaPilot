@@ -11,11 +11,13 @@ class Services(unittest.TestCase):
         self.script = self.home/'service.sh'
         self.script.write_text((source/'service.sh').read_text()
             .replace('/opt/homebrew/bin:/usr/local/bin', '$HOME/bin')
+            .replace('/opt/homebrew/bin/brew', '"$HOME/bin/brew"')
+            .replace('$HOME/.local/bin', '$HOME/test-local/bin')
             .replace('/opt/homebrew/opt/ollama/bin/ollama', '$HOME/bin/ollama')
             .replace('/Applications/Ollama.app', '/FakeApps/Ollama.app'))
         self.stub('nc','exit ${TAKEN:-1}')
-        self.stub('brew','echo "brew $*"; touch "$HOME/bin/ollama"; chmod +x "$HOME/bin/ollama"')
-        self.stub('uv','echo "$*"; mkdir -p env/bin; touch env/bin/open-webui; chmod +x env/bin/open-webui')
+        self.stub('brew','if [ "$1" = --version ]; then exit 0; fi; echo "brew $*"; touch "$HOME/bin/ollama"; chmod +x "$HOME/bin/ollama"')
+        self.stub('uv','if [ "$1" = --version ]; then exit 0; fi; if [ "$1" = python ]; then exit 1; fi; echo "$*"; mkdir -p env/bin; touch env/bin/open-webui; chmod +x env/bin/open-webui')
         self.stub('curl','echo "$*"')
     def stub(self,name,body):
         f=self.home/'bin'/name
@@ -26,6 +28,54 @@ class Services(unittest.TestCase):
         p=subprocess.run(['bash',self.script,id,action],env=self.env, capture_output=True,text=True)
         self.assertEqual(p.returncode==0,ok,p.stderr+p.stdout)
         return p.stdout.strip()
+    def check_build(self, ok):
+        for name in ('Install.command','service.sh','Info.plist','OllaPilot.swift'):
+            (self.home/name).write_bytes((source/name).read_bytes())
+        env = dict(self.env,PATH=str(self.home/'bin')+':/usr/bin:/bin')
+        p=subprocess.run(['bash',self.home/'Install.command','--check'],env=env,capture_output=True,text=True)
+        self.assertEqual(p.returncode==0,ok,p.stdout+p.stderr)
+        self.assertFalse((self.home/'Applications').exists())
+        return p.stdout
+    def test_build_checks(self):
+        self.stub('uname','if [ "$1" = -s ]; then echo Darwin; else echo arm64; fi')
+        self.stub('sw_vers','echo 14.0')
+        self.stub('xcode-select','exit 0')
+        self.stub('xcrun','exit 0')
+        self.stub('codesign','exit 0')
+        self.assertIn('requirements passed',self.check_build(True))
+        self.stub('xcrun','exit 1')
+        self.assertIn('macOS SDK unavailable',self.check_build(False))
+        self.stub('sw_vers','echo 13.0')
+        self.stub('xcode-select','exit 1')
+        result=self.check_build(False)
+        self.assertIn('macOS 14',result)
+        self.assertIn('xcode-select --install',result)
+    def test_brew_optional_with_uv(self):
+        (self.home/'bin/brew').unlink()
+        self.assertIn("https://brew.sh", self.call("ollama","preflight"))
+        self.call("ollama","install",False)
+        self.assertNotIn("Required:", self.call("web","preflight"))
+        self.assertIn("pip install", self.call("web","install"))
+    def test_missing_uv(self):
+        (self.home/'bin/uv').unlink()
+        plan = self.call("web","preflight")
+        self.assertIn("Install missing uv", plan)
+        self.assertIn("Python 3.12", plan)
+        self.assertFalse((self.home/'Library').exists())
+        (self.home/'bin/brew').unlink()
+        self.assertIn("Required:",self.call("web","preflight"))
+        self.call("web","install",False)
+    def test_broken_env(self):
+        env = self.home/'Library/Application Support/OllaPilot/env'
+        env.mkdir(parents=True)
+        self.assertIn("damaged",self.call("web","preflight"))
+        self.call("web","install",False)
+        self.assertTrue(env.exists())
+    def test_recheck(self):
+        self.assertNotIn("Required:",self.call("ollama","preflight"))
+        self.env["TAKEN"]="0"
+        self.assertIn("occupied",self.call("ollama","preflight"))
+        self.call("ollama","install",False)
     def test_ollama(self):
         self.assertEqual(self.call('ollama','install'),'brew install ollama')
         self.call('ollama','install',False)

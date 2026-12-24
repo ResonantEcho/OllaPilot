@@ -3,7 +3,7 @@ import AppKit
 
 let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/OllaPilot")
 let helper = Bundle.main.url(forResource: "service", withExtension: "sh")!
-let brew = "/opt/homebrew/bin/brew"
+
 
 func command(_ id: String, _ action: String) -> Process {
     let p = Process()
@@ -139,6 +139,29 @@ struct Card: View {
     @ObservedObject var service: Service
     let busy: Bool
     @State private var confirming = false
+    @State private var report = ""
+    @State private var inspecting = false
+    private var budget: Int { service.id == "ollama" ? 2 : 10 }
+    private var blocked: Bool { report.isEmpty || report.contains("Required:") }
+    private func inspect() {
+        inspecting = true
+        report = ""
+        Task {
+            let result = await capture(service.id, "preflight")
+            var details = result ?? ""
+            if details.isEmpty { details = "Required: Unable to check dependencies. Verify the bundled service helper." }
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            if let bytes = try? home.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity {
+                let free = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .decimal)
+                details += "\n\nAvailable on home volume: " + free
+                if bytes < budget * 1_000_000_000 {
+                    details += "\nLow space: Free up space before installing to reduce the risk of failure."
+                }
+            } else { details += "\n\nAvailable storage could not be determined." }
+            report = details
+            inspecting = false
+        }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -169,8 +192,11 @@ struct Card: View {
                     if service.installed {
                         Button("Start") { service.run("start") }.buttonStyle(.borderedProminent)
                     } else {
-                        Button("Install") { confirming = true }.buttonStyle(.borderedProminent)
-                            .disabled(busy || !FileManager.default.isExecutableFile(atPath: brew))
+                        Button("Install") {
+                            confirming = true
+                            inspect()
+                        }.buttonStyle(.borderedProminent).disabled(busy || inspecting)
+                        Text("Allow ~\(budget) GB").font(.callout).foregroundStyle(.secondary)
                     }
                 }
                 Link(service.id == "web" ? "Open WebUI" : "View models", destination: URL(string: service.address + (service.id == "web" ? "/" : "/api/tags"))!)
@@ -185,11 +211,32 @@ struct Card: View {
         }
         .padding(18)
         .background(.background, in: RoundedRectangle(cornerRadius: 15))
-        .alert("Install " + service.title + "?", isPresented: $confirming) {
-            Button("Install") { service.run("install") }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(service.id == "web" ? "Downloads uv if needed, Python 3.12 and Open WebUI into a separate environment. Existing chats are not imported." : "Installs the Ollama command line server with Homebrew. Models are downloaded separately.")
+        .sheet(isPresented: $confirming) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Install " + service.title).font(.title2.bold())
+                Text("Allow about \(budget) GB for installation and dependencies. This estimate excludes model downloads and future user data.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if inspecting {
+                    ProgressView("Checking dependencies and storage…")
+                } else {
+                    ScrollView {
+                        Text(report).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(height: 190)
+                    if report.contains("https://brew.sh") {
+                        Link("Get Homebrew", destination: URL(string: "https://brew.sh")!)
+                    }
+                }
+                HStack {
+                    Button("Cancel") { confirming = false }.keyboardShortcut(.cancelAction)
+                    Spacer()
+                    Button("Check again") { inspect() }.disabled(inspecting)
+                    Button("Install " + service.title) {
+                        confirming = false
+                        service.run("install")
+                    }.buttonStyle(.borderedProminent)
+                    .disabled(inspecting || blocked || busy || service.installed || service.live != nil)
+                }
+            }.padding(24).frame(width: 490)
         }
         .task {
             while !Task.isCancelled {
@@ -239,9 +286,6 @@ struct Dashboard: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("OllaPilot").font(.largeTitle.bold())
                 Text("Local AI services  /  This Mac").foregroundStyle(.secondary)
-                if !FileManager.default.isExecutableFile(atPath: brew) {
-                    Link("Install Homebrew first, then reopen OllaPilot", destination: URL(string: "https://brew.sh")!)
-                }
                 Card(service: model, busy: busy)
                 Card(service: web, busy: busy)
                 Text(busy ? "Keep OllaPilot open until installation finishes." : "Quit stops managed services. External services are monitored only.")

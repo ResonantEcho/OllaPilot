@@ -2,10 +2,10 @@
 set -eu
 umask 077
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH="$PATH:$HOME/.local/bin"
 export HOMEBREW_NO_ANALYTICS=1
+brew=/opt/homebrew/bin/brew
 root="$HOME/Library/Application Support/OllaPilot"
-mkdir -p "$root/data"
-cd "$root"
 ollama=/opt/homebrew/opt/ollama/bin/ollama
 web="$root/env/bin/open-webui"
 if [ "$1" = ollama ]; then
@@ -23,18 +23,62 @@ free_port() {
         exit 1
     fi
 }
-case "$2" in
-    install)
-        free_port
-        if [ -x "$binary" ]; then echo "Already installed"; exit 1; fi
-        if [ "$1" = ollama ]; then
-            if [ -d /Applications/Ollama.app ] || [ -d "$HOME/Applications/Ollama.app" ] || command -v ollama >/dev/null; then
-                echo "Existing Ollama installation detected. Use its own launcher to avoid conflicts."
-                exit 1
-            fi
-            brew install ollama
+required() { echo "Required: $*"; blocked=1; }
+check_install() {
+    blocked=0
+    if ! command -v nc >/dev/null; then required "Restore the macOS nc utility to check the service port."
+    elif nc -z -w 1 127.0.0.1 "$port"; then required "Port $port is occupied. Stop its owner first."
+    else echo "Available: port $port"; fi
+    if [ -x "$binary" ]; then required "Already installed. Refresh the dashboard."; fi
+    if [ -e "$root" ] && { [ ! -d "$root" ] || [ ! -w "$root" ]; }; then
+        required "Check write access to $root."
+    fi
+    needs_brew=1
+    if [ "$1" = ollama ]; then
+        if [ ! -x "$binary" ] && { [ -d /Applications/Ollama.app ] || [ -d "$HOME/Applications/Ollama.app" ] || command -v ollama >/dev/null; }; then
+            required "Existing Ollama installation detected. Use its own launcher to avoid conflicts."
+        fi
+        echo "Plan: Install the Ollama server. Models are separate."
+    else
+        if command -v uv >/dev/null; then
+            needs_brew=0
+            if uv --version >/dev/null 2>&1; then echo "Ready: uv"
+            else required "uv cannot run. Repair or update uv before continuing."; fi
         else
-            if ! command -v uv >/dev/null; then brew install uv; fi
+            echo "Plan: Install missing uv with Homebrew."
+        fi
+        if [ -e "$root/env" ] || [ -L "$root/env" ]; then
+            if "$root/env/bin/python" -I -c 'import sys; sys.exit(sys.version_info[:2] != (3,12))' >/dev/null 2>&1; then
+                echo "Ready: existing Python 3.12 environment"
+            else
+                required "The private Python environment is damaged or incompatible. Quit OllaPilot, move $root/env aside and retry. Keep the data folder."
+            fi
+        elif [ "$needs_brew" = 0 ] && uv python find --offline --no-python-downloads 3.12 >/dev/null 2>&1; then
+            echo "Ready: Python 3.12 found. A private environment will be created."
+        else
+            echo "Plan: Create a private Python 3.12 environment. uv will download Python if needed."
+        fi
+        echo "Plan: Install Open WebUI. Existing external chats are not imported."
+    fi
+    if [ "$needs_brew" = 1 ]; then
+        if "$brew" --version >/dev/null 2>&1; then echo "Ready: Homebrew"
+        else required "Install or repair Apple Silicon Homebrew at https://brew.sh and try again."; fi
+    fi
+    return "$blocked"
+}
+case "$2" in
+    preflight)
+        # Report blockers as text to the dashboard. Installation enforces the same checks.
+        check_install "$1" || exit 0
+        ;;
+    install)
+        check_install "$1" >&2 || exit 1
+        mkdir -p "$root/data"
+        cd "$root"
+        if [ "$1" = ollama ]; then
+            "$brew" install ollama
+        else
+            if ! command -v uv >/dev/null; then "$brew" install uv; fi
             if [ ! -x env/bin/python ]; then uv venv --python 3.12 env; fi
             uv pip install --python env/bin/python open-webui
         fi
@@ -42,9 +86,9 @@ case "$2" in
         ;;
     version)
         if [ "$1" = ollama ]; then
-            brew list --formula --versions ollama | awk '{print $NF}'
+            "$brew" list --formula --versions ollama | awk '{print $NF}'
         else
-            env/bin/python -c 'from importlib.metadata import version; print(version("open-webui"))'
+            "$root/env/bin/python" -c 'from importlib.metadata import version; print(version("open-webui"))'
         fi
         ;;
     latest)
@@ -54,6 +98,8 @@ case "$2" in
         ;;
     start)
         free_port
+        mkdir -p "$root/data"
+        cd "$root"
         if [ "$1" = ollama ]; then
             export OLLAMA_HOST=127.0.0.1:11434
             exec "$binary" serve
