@@ -8,6 +8,61 @@ brew=/opt/homebrew/bin/brew
 root="$HOME/Library/Application Support/OllaPilot"
 ollama=/opt/homebrew/opt/ollama/bin/ollama
 web="$root/env/bin/open-webui"
+install_homebrew() (
+    set -eu
+    export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+    if [ -e "$brew" ] || [ -L "$brew" ]; then
+        "$brew" --version >/dev/null
+        return
+    fi
+    work=$(mktemp -d "${TMPDIR:-/tmp}/ollapilot.XXXXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    download() {
+        curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 2 --connect-timeout 15 --max-time 300 --max-filesize 268435456 -o "$2" "$1"
+    }
+    download https://api.github.com/repos/Homebrew/brew/releases/latest "$work/release.json"
+    for ((i=0; i<32; i++)); do
+        url=$(plutil -extract "assets.$i.browser_download_url" raw -o - "$work/release.json" 2>/dev/null) || break
+        if [[ "$url" =~ ^https://github\.com/Homebrew/brew/releases/download/[0-9.]+/Homebrew-[0-9.]+\.pkg$ ]]; then
+            digest=$(plutil -extract "assets.$i.digest" raw -o - "$work/release.json")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+            pkg="$work/Homebrew.pkg"
+            download "$url" "$pkg"
+            actual=$(shasum -a 256 "$pkg")
+            [ "${actual%% *}" = "${digest#sha256:}" ] || exit 1
+            pkgutil --check-signature "$pkg" >/dev/null
+            spctl --assess --type install "$pkg"
+            # Verify the exact bytes again in a root-only directory after authorization.
+            script=$(cat <<'PRIVILEGED'
+set -eu
+umask 077
+dir=$(/usr/bin/mktemp -d /private/tmp/OllaPilot.XXXXXXXX)
+trap '/bin/rm -rf "$dir"' EXIT
+/bin/cp "$1" "$dir/Homebrew.pkg"
+actual=$(/usr/bin/shasum -a 256 "$dir/Homebrew.pkg")
+[ "${actual%% *}" = "$2" ]
+/usr/sbin/pkgutil --check-signature "$dir/Homebrew.pkg" >/dev/null
+/usr/sbin/spctl --assess --type install "$dir/Homebrew.pkg"
+/usr/sbin/installer -pkg "$dir/Homebrew.pkg" -target /
+PRIVILEGED
+)
+            osascript - "$script" "$pkg" "${digest#sha256:}" <<'APPLESCRIPT' >/dev/null
+on run argv
+    set cmd to "/bin/sh -c " & quoted form of (item 1 of argv) & " sh " & quoted form of (item 2 of argv) & " " & quoted form of (item 3 of argv)
+    do shell script cmd with administrator privileges
+end run
+APPLESCRIPT
+            "$brew" --version >/dev/null
+            echo "Homebrew installed."
+            exit 0
+        fi
+    done
+    exit 1
+)
+if [ "$1" = homebrew ] && [ "$2" = install ]; then
+    install_homebrew
+    exit $?
+fi
 select_service() {
     case "$1" in
         ollama) binary="$ollama"; port=11434; label=Ollama ;;
@@ -72,7 +127,8 @@ check_install() {
     fi
     if [ "$needs_brew" = 1 ]; then
         if "$brew" --version >/dev/null 2>&1; then echo "Ready: Homebrew"
-        else required "Install or repair Apple Silicon Homebrew at https://brew.sh and try again."; fi
+        elif [ -e "$brew" ] || [ -L "$brew" ]; then required "Homebrew needs repair. Visit https://brew.sh for support."
+        else required "Homebrew is missing. Install it below or visit https://brew.sh."; fi
     fi
     return "$blocked"
 }

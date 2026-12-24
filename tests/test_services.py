@@ -51,6 +51,33 @@ class Services(unittest.TestCase):
         result=self.check_build(False)
         self.assertIn('macOS 14',result)
         self.assertIn('xcode-select --install',result)
+    def test_homebrew_install_checks(self):
+        # Run a copy with an isolated tool directory. Never request real authorization.
+        brew = self.home/'bin/brew'
+        self.assertEqual(self.call('homebrew','install'),'')
+        brew.unlink()
+        path = 'export PATH=/usr/bin:/bin:/usr/sbin:/sbin'
+        self.assertIn(path, self.script.read_text())
+        self.script.write_text(self.script.read_text().replace(path,'export PATH="$HOME/bin:/usr/bin:/bin"'))
+        self.stub('curl','exit 0')
+        self.stub('plutil','if [[ "$2" = *.digest ]]; then echo "sha256:$HASH"; else echo "$URL"; fi')
+        self.stub('shasum','echo "$ACTUAL file"')
+        self.stub('pkgutil','exit 0')
+        self.stub('spctl','exit "$GATE"')
+        self.stub('osascript','cat >/dev/null; touch "$HOME/asked"; exit 1')
+        self.env.update(HASH='a'*64,ACTUAL='a'*64,GATE='0',URL='https://example.org/file.pkg')
+        self.call('homebrew','install',False)
+        self.env['URL']='https://github.com/Homebrew/brew/releases/download/5.0.1/Homebrew-5.0.1.pkg'
+        self.env['ACTUAL']='b'*64
+        self.call('homebrew','install',False)
+        self.env.update(ACTUAL='a'*64,GATE='1')
+        self.call('homebrew','install',False)
+        self.assertFalse((self.home/'asked').exists())
+        self.env.update(GATE='0')
+        self.call('homebrew','install',False)
+        self.assertTrue((self.home/'asked').exists())
+        self.stub('osascript','cat >/dev/null; cp "$HOME/bin/fake-python" "$HOME/bin/brew"')
+        self.assertIn('Homebrew installed',self.call('homebrew','install'))
     def test_brew_optional_with_uv(self):
         (self.home/'bin/brew').unlink()
         self.assertIn("https://brew.sh", self.call("ollama","preflight"))

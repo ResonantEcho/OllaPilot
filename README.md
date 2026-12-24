@@ -6,7 +6,7 @@ Source preview for Apple Silicon Macs running macOS 14 or newer. The SwiftUI das
 
 Open [macOS builds](https://github.com/ResonantEcho/OllaPilot/actions/workflows/mac.yml) while signed in and choose a successful main build from version 0.2 onward. Download the OllaPilot-macOS-arm64 artifact. Extract the ZIP, open the DMG, and drag OllaPilot into Applications. Quit any older instance first. The app is ad hoc signed and has no Apple notarization.
 
-Choose **Set up both** to review dependencies and available storage. **Install and start** checks both services before changing packages, installs only missing components, waits for Ollama, then starts Open WebUI. Homebrew setup remains a separate step if needed. Use **Check again** after installing it. The dashboard also supports individual installs. No models are downloaded by OllaPilot.
+Choose **Set up both** to review dependencies and available storage. **Install and start** checks both services before changing packages, installs only missing components, waits for Ollama, then starts Open WebUI. If needed, choose **Install Homebrew**. OllaPilot downloads the official package in the background and rechecks dependencies. macOS handles administrator approval. The dashboard also supports individual installs. No models are downloaded by OllaPilot.
 
 If a step fails, open **Setup log** or the service log and address the reported issue. Retry setup to keep completed installations. Startup checks wait up to about a minute for Ollama and five minutes for WebUI. A timeout does not kill the process. When both APIs respond, use **Open chat**. On a new WebUI installation create your first administrator account promptly.
 
@@ -14,7 +14,7 @@ If a step fails, open **Setup log** or the service log and address the reported 
 
 1. Extract the ZIP. Review Install.command and service.sh. In Terminal type `cd `, drag the extracted project folder into the window and press Return.
 2. Run `bash Install.command --check` for a report without building. Run `bash Install.command` to repeat the checks, build the locally signed dashboard in ~/Applications and open it. If Apple Command Line Tools are missing, run `xcode-select --install`, finish setup and retry. This source preview is not notarized.
-3. Select **Install** beside a service to review its requirements, storage budget and available home volume space. **Get Homebrew** opens https://brew.sh if needed. Complete Homebrew setup and select **Check again**. Open WebUI can use an existing uv without Homebrew. Confirm installation only after reviewing the plan.
+3. Select **Install** beside a service to review its requirements, storage budget and available home volume space. Use **Install Homebrew** if prompted. Open WebUI can use an existing uv without Homebrew. Confirm installation only after reviewing the plan.
 4. Install Ollama, then click Start. Wait for Online. Install Open WebUI, start it and wait for its API. First launch can require downloads. Show log opens the per-service file. Open WebUI opens your browser. Create the initial administrator account immediately, then download a model from the admin model settings.
 
 ## Storage estimates

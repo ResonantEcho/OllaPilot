@@ -207,12 +207,28 @@ struct Plan: Identifiable {
 }
 
 struct InstallSheet: View {
+    @ObservedObject var setup: Setup
     let plan: Plan
     let confirm: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var report = ""
     @State private var inspecting = true
     @State private var pass = 0
+    @State private var brewError = false
+    private func installBrew() {
+        guard !setup.busy else { return }
+        setup.busy = true
+        setup.detail = "Installing Homebrew…"
+        brewError = false
+        Task {
+            let result = await capture("homebrew", "install")
+            brewError = result == nil
+            setup.detail = ""
+            setup.busy = false
+            inspecting = true
+            pass += 1
+        }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label(plan.title, systemImage: "square.and.arrow.down").font(.title2.bold())
@@ -222,14 +238,26 @@ struct InstallSheet: View {
                 Text("After installation, OllaPilot starts the local services in order. External services stay under their current management.")
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if inspecting {
+            if setup.busy {
+                ProgressView("Installing Homebrew… Approve the macOS prompt if asked.").frame(height: 170)
+            } else if inspecting {
                 ProgressView("Checking dependencies and storage…").frame(height: 170)
             } else {
                 ScrollView {
                     Text(report).lineSpacing(4).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }.frame(height: 220)
                 if report.contains("https://brew.sh") {
-                    Link("Get Homebrew", destination: URL(string: "https://brew.sh")!)
+                    if report.contains("Homebrew is missing") {
+                        HStack {
+                            Button("Install Homebrew") { installBrew() }.buttonStyle(.borderedProminent)
+                            Text("macOS may ask for administrator approval.").font(.caption)
+                        }
+                    }
+                    if brewError || report.contains("needs repair") {
+                        Text("Setup could not verify Homebrew. Check your connection and administrator approval, then retry.")
+                            .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                        Link("Homebrew support", destination: URL(string: "https://brew.sh")!)
+                    }
                 }
             }
             HStack {
@@ -242,7 +270,9 @@ struct InstallSheet: View {
                 }.buttonStyle(.borderedProminent)
                     .disabled(inspecting || report.isEmpty || report.contains("Required:"))
             }
+            .disabled(setup.busy)
         }.padding(24).frame(width: 510)
+        .interactiveDismissDisabled(setup.busy)
         .task(id: pass) {
             var result = await capture(plan.id, "preflight") ?? ""
             if result.isEmpty { result = "Required: Unable to check dependencies. Verify the bundled helper." }
@@ -450,7 +480,7 @@ struct Dashboard: View {
             ready = true
         }
         .sheet(item: $plan) { selected in
-            InstallSheet(plan: selected) {
+            InstallSheet(setup: setup, plan: selected) {
                 guard !busy else { return }
                 if selected.id == "both" { setup.begin(model, web, install: true) }
                 else { (selected.id == "ollama" ? model : web).run("install") }

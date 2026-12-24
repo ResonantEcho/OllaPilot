@@ -35,9 +35,9 @@ The second command builds, signs and checks a temporary app, compares the bundle
 
 December 24, 2026. GitHub's Actions page confirmed native build 6 succeeded even though the connector showed no runs. Check the Actions page directly when results disagree. The user reported the earlier build appeared to work.
 
-Version 0.2 adds a combined preflight, sequential installation, managed startup with API readiness checks, adaptive dashboard controls and a verified disk image workflow. The setup log is separate from each service log. Reuse compatible existing services. Never remove completed installs on partial failure. Allow retries after user fixes. Keep Homebrew installation explicit because it can require system permissions.
+Version 0.2 adds a combined preflight, sequential installation, managed startup with API readiness checks, adaptive dashboard controls and a verified disk image workflow. The setup log is separate from each service log. Reuse compatible existing services. Never remove completed installs on partial failure. Allow retries after user fixes. The Install Homebrew button downloads the official Apple Silicon package. Check the GitHub release digest and macOS package trust before requesting administrator privileges. Verify the staged copy again before using the system installer. Existing broken brew executables require manual repair. Authorization and clean installation need a live Mac test.
 
-Local validation passed 18 isolated tests plus both shell syntax checks. Confirm native build results on the commit's Actions page. Test the disk image in Finder, light and dark appearances, missing Homebrew, interrupted installs, occupied ports, first admin login, external service survival, quit and chat persistence on a disposable Mac account before release.
+Local validation passed 19 isolated tests plus both shell syntax checks. Confirm native build results on the commit's Actions page. Test the disk image in Finder, light and dark appearances, missing Homebrew, interrupted installs, occupied ports, first admin login, external service survival, quit and chat persistence on a disposable Mac account before release.
 
 ## Test builds
 

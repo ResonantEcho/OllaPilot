@@ -15,6 +15,9 @@ jobs:
           bash -n Install.command
           bash -n service.sh
           plutil -lint Info.plist
+          sed -n '/^on run argv$/,/^end run$/p' service.sh > "$RUNNER_TEMP/authorize.applescript"
+          test -s "$RUNNER_TEMP/authorize.applescript"
+          osacompile -o "$RUNNER_TEMP/authorize.scpt" "$RUNNER_TEMP/authorize.applescript"
           env -u OLLAPILOT_BUILD_DMG python3 tests/test_services.py
           bash Install.command --verify-build
       - name: Save macOS test disk image
