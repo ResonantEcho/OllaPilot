@@ -56,7 +56,7 @@ mkdir -p "$app/Contents/"{MacOS,Resources}
 cp Info.plist "$app/Contents/"
 cp service.sh "$app/Contents/Resources/"
 xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -O OllaPilot.swift -o "$app/Contents/MacOS/OllaPilot"
-xcrun lipo -verify_arch arm64 "$app/Contents/MacOS/OllaPilot"
+xcrun lipo "$app/Contents/MacOS/OllaPilot" -verify_arch arm64
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 test -x "$app/Contents/MacOS/OllaPilot"

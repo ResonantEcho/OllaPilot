@@ -110,7 +110,7 @@ class Services(unittest.TestCase):
         self.stub('uname','if [ "$1" = -s ]; then echo Darwin; else echo arm64; fi')
         self.stub('sw_vers','echo 14.0')
         self.stub('xcode-select','exit 0')
-        self.stub('xcrun','if [ "$2" = -swift-version ]; then out="${!#}"; touch "$out"; chmod +x "$out"; fi')
+        self.stub('xcrun','if [ "$1" = lipo ]; then [ -x "$2" ] && [ "$3" = -verify_arch ] && [ "$4" = arm64 ]; exit $?; fi; if [ "$2" = -swift-version ]; then out="${!#}"; touch "$out"; chmod +x "$out"; fi')
         self.stub('codesign','exit 0')
         self.stub('open','exit 1')
         env = dict(self.env,PATH=str(self.home/'bin')+':/usr/bin:/bin',TMPDIR=str(self.home))
