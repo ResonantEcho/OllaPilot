@@ -138,8 +138,10 @@ final class Service: ObservableObject {
             if install { installer = p } else { child = p }
         } catch { message = error.localizedDescription }
     }
+    var canStop: Bool { child?.isRunning == true && !stopping }
+
     func stop() {
-        guard let child, child.isRunning else { return }
+        guard canStop, let child else { return }
         stopping = true
         child.terminate()
     }
@@ -418,6 +420,22 @@ struct Dashboard: View {
         if budget > 0 { return "Complete setup  ·  Allow ~\(budget) GB" }
         return "Local AI  ·  \([model.live, web.live].compactMap { $0 }.count) of 2 online"
     }
+    private var stopServices: some View {
+        Button {
+            web.stop()
+            model.stop()
+            setup.detail = ""
+        } label: {
+            Label("Stop services", systemImage: "stop.fill")
+                .font(.headline).foregroundStyle(.white)
+                .padding(.horizontal, 13).padding(.vertical, 9)
+                .background(.white.opacity(0.12), in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.5)))
+        }
+        .buttonStyle(.plain)
+        .help("Stop all services started by this app. External services keep running.")
+        .disabled(busy)
+    }
     private var banner: some View {
         HStack(spacing: 16) {
             Image(systemName: "location.north.fill").font(.system(size: 28, weight: .bold))
@@ -430,6 +448,9 @@ struct Dashboard: View {
                 Text(subtitle).font(.callout).foregroundStyle(.white.opacity(0.9))
             }.foregroundStyle(.white)
             Spacer()
+            if web.canStop || model.canStop {
+                stopServices
+            }
             if busy || !ready {
                 ProgressView().controlSize(.small).colorScheme(.dark)
             } else {
