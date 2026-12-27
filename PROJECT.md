@@ -2,7 +2,7 @@
 
 ## Current state
 
-OllaPilot 0.2 is a development build. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
+OllaPilot 0.3 is a development build. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
 
 ## Decisions
 
@@ -51,8 +51,10 @@ Keep development free. Provide a local source build and an ad hoc signed test im
 
 Runs 8 and 9 ended before any build steps ran. GitHub reported hosted runner allocation failures for run 9. Default builds now cross-compile on a standard macOS 15 Intel host. Choose macos-15 in the manual workflow to use Apple Silicon. The installer permits Intel only in verification mode. Swift still targets arm64 and lipo checks the output before signing. A successful cross-build verifies packaging, not execution on an Apple Silicon Mac.
 
-## Pending branding review, December 27
+## Version 0.3, December 27
 
-The dashboard's Stop services control appears for one or both running child processes owned by this app, including during API startup. It requests termination of Open WebUI and then Ollama. Busy setup disables it. External services remain untouched. Individual controls remain available. No release or version change until the owner approves the name and icon.
+The dashboard's Stop services control appears for one or both running child processes owned by this app, including during API startup. It requests termination of Open WebUI and then Ollama. Busy setup disables it. External services remain untouched. Individual controls remain available. The approved OllaPilot name and bundle identifier remain unchanged. The installer generates a macOS icon set from OllaPilot.png. The dashboard uses the application icon.
 
-Before merging, verify the header with neither, either or both services managed, a mixed external and managed pair, external services only, and a second click during shutdown. Check the header at the default window width and confirm the managed processes return to Stopped.
+On a live Mac, verify the header with neither, either or both services managed, a mixed external and managed pair, external services only, and a second click during shutdown. Check the header at the default window width and confirm the managed processes return to Stopped.
+
+Next version: plan a choice of interfaces for Ollama. Open WebUI remains the sole managed interface in 0.3.

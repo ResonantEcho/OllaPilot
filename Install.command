@@ -20,7 +20,7 @@ if [ "$(uname -m)" = arm64 ]; then echo "Ready: Apple Silicon"
 elif [ "$mode" = --verify-build ] && [ "$(uname -m)" = x86_64 ]; then
     echo "Cross-compiling for Apple Silicon. This Mac cannot run the test bundle."
 else missing "Use an Apple Silicon Mac. If using Rosetta, reopen Terminal in native mode."; fi
-for file in Info.plist OllaPilot.swift service.sh; do
+for file in OllaPilot.png Info.plist OllaPilot.swift service.sh; do
     if [ ! -r "$file" ]; then missing "Cannot read $file. Extract the complete project and try again."; fi
 done
 if ! xcode-select -p >/dev/null 2>&1; then
@@ -55,6 +55,15 @@ app="$tmp/OllaPilot.app"
 mkdir -p "$app/Contents/"{MacOS,Resources}
 cp Info.plist "$app/Contents/"
 cp service.sh "$app/Contents/Resources/"
+icons="$tmp/OllaPilot.iconset"
+mkdir "$icons"
+for size in 16 32 128 256 512; do
+    sips -z "$size" "$size" OllaPilot.png --out "$icons/icon_${size}x${size}.png" >/dev/null
+    double=$((size * 2))
+    sips -z "$double" "$double" OllaPilot.png --out "$icons/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$icons" -o "$app/Contents/Resources/OllaPilot.icns"
+test -s "$app/Contents/Resources/OllaPilot.icns"
 xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -O OllaPilot.swift -o "$app/Contents/MacOS/OllaPilot"
 xcrun lipo "$app/Contents/MacOS/OllaPilot" -verify_arch arm64
 codesign --force --sign - "$app"

@@ -1,10 +1,14 @@
-# OllaPilot 0.2
+# OllaPilot 0.3
+
+<img src="OllaPilot.png" width="112" alt="OllaPilot icon">
+
+**Stop services** appears in the header while this app manages a running process. It requests shutdown of Open WebUI first, then Ollama. Externally launched services keep running. You can still stop either service individually.
 
 Source preview for Apple Silicon Macs running macOS 14 or newer. The SwiftUI dashboard uses a small Bash helper. No Docker, Rust toolchain or web server is needed for the dashboard. Inspired by https://github.com/andrewpayne68/ollama-openwebui-macos26. Independently implemented.
 
 ## Install the test build
 
-Open [macOS builds](https://github.com/ResonantEcho/OllaPilot/actions/workflows/mac.yml) while signed in and choose a successful main build from version 0.2 onward. Download the OllaPilot-macOS-arm64 artifact. Extract the ZIP, open the DMG, and drag OllaPilot into Applications. Quit any older instance first. The app is ad hoc signed and has no Apple notarization.
+Open [macOS builds](https://github.com/ResonantEcho/OllaPilot/actions/workflows/mac.yml) while signed in and choose a successful main build from version 0.3 onward. Download the OllaPilot-macOS-arm64 artifact. Extract the ZIP, open the DMG, and drag OllaPilot into Applications. Quit any older instance first. The app is ad hoc signed and has no Apple notarization.
 
 Choose **Set up both** to review dependencies and available storage. **Install and start** checks both services before changing packages, installs only missing components, waits for Ollama, then starts Open WebUI. If needed, choose **Install Homebrew**. OllaPilot downloads the official package in the background and rechecks dependencies. macOS handles administrator approval. The dashboard also supports individual installs. No models are downloaded by OllaPilot.
 

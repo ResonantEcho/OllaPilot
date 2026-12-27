@@ -30,7 +30,7 @@ class Services(unittest.TestCase):
         self.assertEqual(p.returncode==0,ok,p.stderr+p.stdout)
         return p.stdout.strip()
     def check_build(self, ok):
-        for name in ('Install.command','service.sh','Info.plist','OllaPilot.swift'):
+        for name in ('OllaPilot.png','Install.command','service.sh','Info.plist','OllaPilot.swift'):
             (self.home/name).write_bytes((source/name).read_bytes())
         env = dict(self.env,PATH=str(self.home/'bin')+':/usr/bin:/bin')
         p=subprocess.run(['bash',self.home/'Install.command','--check'],env=env,capture_output=True,text=True)
@@ -112,6 +112,8 @@ class Services(unittest.TestCase):
         self.stub('xcode-select','exit 0')
         self.stub('xcrun','if [ "$1" = lipo ]; then [ -x "$2" ] && [ "$3" = -verify_arch ] && [ "$4" = arm64 ]; exit $?; fi; if [ "$2" = -swift-version ]; then out="${!#}"; touch "$out"; chmod +x "$out"; fi')
         self.stub('codesign','exit 0')
+        self.stub('sips','cp "$4" "$6"')
+        self.stub('iconutil','test "$(find "$3" -name "*.png" | wc -l)" -eq 10 && echo icon > "$5"')
         self.stub('open','exit 1')
         env = dict(self.env,PATH=str(self.home/'bin')+':/usr/bin:/bin',TMPDIR=str(self.home))
         result=subprocess.run(['bash',source/'Install.command','--verify-build'],env=env,capture_output=True,text=True)
@@ -172,6 +174,17 @@ class Services(unittest.TestCase):
         self.assertIn('pip install --python env/bin/python open-webui',result)
         self.stub('../Library/Application Support/OllaPilot/env/bin/open-webui','echo "$DATA_DIR $OLLAMA_BASE_URL $*"')
         self.assertEqual(self.call('web','start'),str(self.home)+'/Library/Application Support/OllaPilot/data http://127.0.0.1:11434 serve --host 127.0.0.1 --port 8080')
+    def test_icon_and_release(self):
+        import plistlib, struct
+        info = plistlib.loads((source/'Info.plist').read_bytes())
+        self.assertEqual(info['CFBundleIconFile'], 'OllaPilot.icns')
+        self.assertEqual(info['CFBundleShortVersionString'], '0.3.0')
+        with (source/'OllaPilot.png').open('rb') as f:
+            header = f.read(24)
+        self.assertEqual(header[:8], bytes.fromhex('89504e470d0a1a0a'))
+        width, height = struct.unpack('>II', header[16:])
+        self.assertEqual(width, height)
+        self.assertGreaterEqual(width, 1024)
     def test_app_identity(self):
         import plistlib
         info = plistlib.loads((source/'Info.plist').read_bytes())

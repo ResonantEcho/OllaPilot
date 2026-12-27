@@ -140,6 +140,11 @@ final class Service: ObservableObject {
     }
     var canStop: Bool { child?.isRunning == true && !stopping }
 
+    static func stopAll(model: Service, web: Service) {
+        web.stop()
+        model.stop()
+    }
+
     func stop() {
         guard canStop, let child else { return }
         stopping = true
@@ -383,12 +388,12 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
             sender.windows.first { $0.title == "OllaPilot" }?.makeKeyAndOrderFront(nil)
             return .terminateCancel
         }
-        web.stop()
-        model.stop()
+        Service.stopAll(model: model, web: web)
         return .terminateNow
     }
 }
 
+#if !STOP_TESTS
 @main
 @MainActor
 struct OllaPilot: App {
@@ -399,6 +404,8 @@ struct OllaPilot: App {
         }.windowResizability(.contentSize)
     }
 }
+
+#endif
 
 struct Dashboard: View {
     @ObservedObject var model: Service
@@ -422,8 +429,7 @@ struct Dashboard: View {
     }
     private var stopServices: some View {
         Button {
-            web.stop()
-            model.stop()
+            Service.stopAll(model: model, web: web)
             setup.detail = ""
         } label: {
             Label("Stop services", systemImage: "stop.fill")
@@ -438,11 +444,10 @@ struct Dashboard: View {
     }
     private var banner: some View {
         HStack(spacing: 16) {
-            Image(systemName: "location.north.fill").font(.system(size: 28, weight: .bold))
-                .rotationEffect(.degrees(32)).foregroundStyle(.white)
-                .frame(width: 54, height: 54)
-                .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.25)))
+            Image(nsImage: NSApplication.shared.applicationIconImage)
+                .resizable().interpolation(.high).scaledToFit()
+                .frame(width: 62, height: 62)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text("OllaPilot").font(.system(size: 26, weight: .bold, design: .rounded))
                 Text(subtitle).font(.callout).foregroundStyle(.white.opacity(0.9))
