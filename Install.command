@@ -17,6 +17,8 @@ version=$(sw_vers -productVersion)
 if [ "${version%%.*}" -ge 14 ]; then echo "Ready: macOS $version"
 else missing "macOS 14 or newer. Found $version. Check System Settings > Software Update."; fi
 if [ "$(uname -m)" = arm64 ]; then echo "Ready: Apple Silicon"
+elif [ "$mode" = --verify-build ] && [ "$(uname -m)" = x86_64 ]; then
+    echo "Cross-compiling for Apple Silicon. This Mac cannot run the test bundle."
 else missing "Use an Apple Silicon Mac. If using Rosetta, reopen Terminal in native mode."; fi
 for file in Info.plist OllaPilot.swift service.sh; do
     if [ ! -r "$file" ]; then missing "Cannot read $file. Extract the complete project and try again."; fi
@@ -54,6 +56,7 @@ mkdir -p "$app/Contents/"{MacOS,Resources}
 cp Info.plist "$app/Contents/"
 cp service.sh "$app/Contents/Resources/"
 xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -O OllaPilot.swift -o "$app/Contents/MacOS/OllaPilot"
+xcrun lipo -verify_arch arm64 "$app/Contents/MacOS/OllaPilot"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 test -x "$app/Contents/MacOS/OllaPilot"

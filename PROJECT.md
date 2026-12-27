@@ -46,3 +46,7 @@ The workflow retains the OllaPilot-macOS-arm64 artifact for seven days on main. 
 ## Distribution decision, December 24
 
 Keep development free. Provide a local source build and an ad hoc signed test image. Do not disable Gatekeeper or automate security exceptions. The Homebrew installation authorization is separate from first-launch trust. If public distribution is funded later, use a Developer ID Application certificate, hardened runtime, timestamped signatures and Apple notarization. Staple and validate the ticket, then test a fresh download on a clean Mac before publishing. Keep signing keys out of the repository and untrusted builds.
+
+## Runner recovery, December 26
+
+Runs 8 and 9 ended before any build steps ran. GitHub reported hosted runner allocation failures for run 9. Default builds now cross-compile on a standard macOS 15 Intel host. Choose macos-15 in the manual workflow to use Apple Silicon. The installer permits Intel only in verification mode. Swift still targets arm64 and lipo checks the output before signing. A successful cross-build verifies packaging, not execution on an Apple Silicon Mac.
