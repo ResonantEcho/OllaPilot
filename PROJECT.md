@@ -2,7 +2,7 @@
 
 ## Current state
 
-OllaPilot 0.5 is a development build. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
+OllaPilot 0.6.0 has Lite and Full development builds. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
 
 ## Decisions
 
@@ -41,7 +41,7 @@ Local validation passed 19 isolated tests plus both shell syntax checks. Confirm
 
 ## Test builds
 
-The workflow retains the OllaPilot-macOS-arm64 artifact for seven days on main. Unzip it once and open the DMG. For local packaging set OLLAPILOT_BUILD_DMG to a new absolute .dmg path when running the verification command. Ad hoc signing does not provide Apple notarization.
+The workflow retains separate OllaPilot-Lite-macOS-arm64 and OllaPilot-Full-macOS-arm64 artifacts for seven days on main. Unzip it once and open the DMG. For local packaging set OLLAPILOT_BUILD_DMG to a new absolute .dmg path when running the verification command. Ad hoc signing does not provide Apple notarization.
 
 ## Distribution decision, December 24
 
@@ -68,3 +68,9 @@ Run shell syntax checks on desktop.sh and libre.sh too. Tests simulate Homebrew,
 The dashboard opens both guides without requiring a service. Guides.swift contains the sheets and glossary search. Glossary.swift holds beginner definitions. Models.swift stores the dated snapshot, filters and links. Keep the family pull order, date, selected tag sizes and guide counts synchronized when refreshing the catalog. Check each exact tag against its Ollama listing. Do not treat family-wide capabilities as support in every variant. Separate embedding use from chat. Only explicit links leave the app.
 
 The Swift test harness checks table integrity, term lookup, filters and download units. On a Mac test opening both panels before setup, navigating with the keyboard, searching, scrolling, clipboard feedback, light and dark modes, and local use without connectivity.
+
+## Version 0.6.0 · December 28, 2026
+
+One shared SwiftUI dashboard. Lite is the default. Only Full compiles Full.swift, Health.swift and Manager.swift with FULL. Both editions lock dashboard.lock in the shared Application Support directory for process lifetime to avoid concurrent installs. Older versions do not honor this lock. Full sets OLLAMA_MODELS for its managed server only. No migrations. Model mutations require a running managed process. Keep release checks opt-in and installation manual until authenticated updates are available.
+
+Run the verification command again with OLLAPILOT_EDITION=Full. CI runs both Swift harnesses and checks two arm64 DMGs. Manual main workflow input draft_release prepares a draft with SHA256SUMS. Never publish without testing. Local Linux validation passed 31 isolated tests and four shell syntax checks. Check Actions for native compilation. Live Mac checks pending for both editions, concurrent launch, server ownership, menu shortcuts, disk disconnect, pull cancellation, unload, delete confirmation, diagnostic privacy and offline behavior.

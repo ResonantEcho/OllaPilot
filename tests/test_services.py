@@ -106,6 +106,11 @@ class Services(unittest.TestCase):
         self.stub('../Library/Application Support/OllaPilot/env/bin/python','exit 1')
         self.call("web","version",False)
         self.assertIn("Keep the data folder",self.call("web","preflight"))
+    def test_invalid_edition_rejected(self):
+        result=subprocess.run(['bash',source/'Install.command','--verify-build'],
+                              env=dict(self.env,OLLAPILOT_EDITION='Other'), capture_output=True,text=True)
+        self.assertEqual(result.returncode,64)
+        self.assertIn('Lite or Full',result.stdout)
     def test_bundle_check_never_installs(self):
         self.stub('uname','if [ "$1" = -s ]; then echo Darwin; else echo arm64; fi')
         self.stub('sw_vers','echo 14.0')
@@ -119,6 +124,12 @@ class Services(unittest.TestCase):
         result=subprocess.run(['bash',source/'Install.command','--verify-build'],env=env,capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn('Verified signed',result.stdout)
+        self.assertIn('OllaPilot Lite',result.stdout)
+        self.stub('plutil','exit 0')
+        full=subprocess.run(['bash',source/'Install.command','--verify-build'],
+                            env=dict(env,OLLAPILOT_EDITION='Full'),capture_output=True,text=True)
+        self.assertEqual(full.returncode,0,full.stderr)
+        self.assertIn('OllaPilot Full',full.stdout)
         self.stub('uname','if [ "$1" = -s ]; then echo Darwin; else echo x86_64; fi')
         self.assertIn('Apple Silicon',self.check_build(False))
         cross=subprocess.run(['bash',source/'Install.command','--verify-build'],env=env,capture_output=True,text=True)
@@ -178,7 +189,7 @@ class Services(unittest.TestCase):
         import plistlib, struct
         info = plistlib.loads((source/'Info.plist').read_bytes())
         self.assertEqual(info['CFBundleIconFile'], 'OllaPilot.icns')
-        self.assertEqual(info['CFBundleShortVersionString'], '0.5.0')
+        self.assertEqual(info['CFBundleShortVersionString'], '0.6.0')
         with (source/'OllaPilot.png').open('rb') as f:
             header = f.read(24)
         self.assertEqual(header[:8], bytes.fromhex('89504e470d0a1a0a'))

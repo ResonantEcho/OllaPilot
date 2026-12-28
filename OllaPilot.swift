@@ -1,6 +1,12 @@
 import SwiftUI
 import AppKit
 
+#if FULL
+let editionTitle = "OllaPilot Full"
+#else
+let editionTitle = "OllaPilot Lite"
+#endif
+
 let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/OllaPilot")
 
 
@@ -113,6 +119,17 @@ final class Service: ObservableObject {
         guard child == nil, installer == nil, live == nil else { return }
         let install = action == "install"
         let p = command(id, action)
+#if FULL
+        if id == "ollama" && action == "start" {
+            if LibraryLocation.custom != nil && !LibraryLocation.valid(LibraryLocation.folder) {
+                message = "Reconnect the model drive or change the folder in Storage & updates."
+                return
+            }
+            var environment = ProcessInfo.processInfo.environment
+            environment["OLLAMA_MODELS"] = LibraryLocation.folder.path
+            p.environment = environment
+        }
+#endif
         do {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             if !FileManager.default.fileExists(atPath: log.path) {
@@ -355,7 +372,7 @@ struct Card: View {
                     }
                 }.disabled(busy)
                 if service.live != nil {
-                    Link(engine ? "View models" : "Open WebUI", destination: URL(string: service.address + (engine ? "/api/tags" : "/"))!)
+                    Link(engine ? "Model API" : "Open WebUI", destination: URL(string: service.address + (engine ? "/api/tags" : "/"))!)
                 }
                 Spacer()
                 Button("Show log") { NSWorkspace.shared.open(service.log) }
@@ -382,6 +399,21 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
     let web = Service(false)
     let setup = Setup()
     let clients = Clients()
+    // The two editions share service environments, data and ports.
+    private var lockFile: Int32 = -1
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        lockFile = Darwin.open(root.appendingPathComponent("dashboard.lock").path,
+                               O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        if lockFile < 0 || flock(lockFile, LOCK_EX | LOCK_NB) != 0 {
+            let alert = NSAlert()
+            alert.messageText = "Cannot open " + editionTitle
+            alert.informativeText = "Quit the other edition first. If neither is running, check write access to OllaPilot in Application Support."
+            alert.runModal()
+            exit(1)
+        }
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if clients.busy || setup.busy || model.installer != nil || web.installer != nil {
@@ -415,6 +447,11 @@ struct OllaPilot: App {
         Window("OllaPilot", id: "dashboard") {
             Dashboard(model: lifecycle.model, web: lifecycle.web, setup: lifecycle.setup, clients: lifecycle.clients)
         }.defaultSize(width: 780, height: 740).windowResizability(.contentMinSize)
+#if FULL
+        MenuBarExtra("OllaPilot Full", systemImage: "paperplane.fill") {
+            PilotMenu(model: lifecycle.model, web: lifecycle.web, clients: lifecycle.clients, setup: lifecycle.setup)
+        }
+#endif
     }
 }
 
@@ -426,6 +463,9 @@ struct Dashboard: View {
     @ObservedObject var setup: Setup
     @ObservedObject var clients: Clients
     @State private var plan: Plan?
+#if FULL
+    @State private var panel: ToolPanel?
+#endif
     @State private var ready = false
     private var busy: Bool { clients.busy || setup.busy || model.installer != nil || web.installer != nil }
     private var chosen: Chat { clients.choice }
@@ -455,6 +495,8 @@ struct Dashboard: View {
         return clients.installed(chosen) ? "Start services" : "Install chat"
     }
     private func primaryAction() {
+        guard ready, !busy, !model.stopping, !web.stopping,
+              chosen != .libre || !["starting", "partial", "external"].contains(clients.libre) else { return }
         if chosen == .web {
             if online { NSWorkspace.shared.open(URL(string: web.address)!) }
             else if budget > 0 { plan = Plan(id: "both", title: "Set up both services", budget: budget) }
@@ -464,19 +506,27 @@ struct Dashboard: View {
         } else if chosen == .custom || chosen == .engine {
             if model.live == nil { model.run("start") }
             else if chosen == .custom, let url = Chat.localURL(clients.custom) { NSWorkspace.shared.open(url) }
-            else { NSWorkspace.shared.open(URL(string: model.address + "/api/tags")!) }
+            else {
+#if FULL
+                panel = .models
+#else
+                NSWorkspace.shared.open(URL(string: model.address + "/api/tags")!)
+#endif
+            }
         } else if clients.active(chosen) { clients.open(chosen) }
         else if clients.installed(chosen) { clients.perform(chosen, "start", model: model) }
         else { plan = Plan(id: chosen.id, title: "Install " + chosen.title, budget: chosen.budget) }
     }
-    private var stopServices: some View {
-        Button {
+    private func stopManaged() {
+            guard !busy else { return }
             Task {
                 await clients.stopAll()
                 Service.stopAll(model: model, web: web)
                 setup.detail = ""
             }
-        } label: {
+    }
+    private var stopServices: some View {
+        Button(action: stopManaged) {
             Label("Stop services", systemImage: "stop.fill")
                 .font(.headline).foregroundStyle(.white)
                 .padding(.horizontal, 13).padding(.vertical, 9)
@@ -494,7 +544,7 @@ struct Dashboard: View {
                 .frame(width: 62, height: 62)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text("OllaPilot").font(.system(size: 26, weight: .bold, design: .rounded))
+                Text(editionTitle).font(.system(size: 26, weight: .bold, design: .rounded))
                 Text(subtitle).font(.callout).foregroundStyle(.white.opacity(0.9))
             }.foregroundStyle(.white)
             Spacer()
@@ -521,6 +571,10 @@ struct Dashboard: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 14) {
             banner
+#if FULL
+            FullTools(model: model, web: web, clients: clients, busy: busy || !ready,
+                      primary: primaryAction, actionLabel: actionLabel, panel: $panel)
+#endif
             GuideButtons()
             if !setup.busy && !setup.detail.isEmpty && !online {
                 Label(setup.detail, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
@@ -561,6 +615,18 @@ struct Dashboard: View {
         .task(id: chosen) {
             if chosen == .libre || chosen.desktop { await clients.scan(chosen) }
         }
+#if FULL
+        .onReceive(NotificationCenter.default.publisher(for: .pilotAction)) { event in
+            guard plan == nil, panel == nil, NSApp.modalWindow == nil,
+                  NSApp.windows.allSatisfy({ $0.attachedSheet == nil }) else { return }
+            switch event.object as? String {
+            case "models": panel = .models
+            case "primary": primaryAction()
+            case "stop": stopManaged()
+            default: break
+            }
+        }
+#endif
         .sheet(item: $plan) { selected in
             InstallSheet(setup: setup, plan: selected) {
                 guard !busy else { return }

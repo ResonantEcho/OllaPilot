@@ -4,6 +4,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      draft_release:
+        description: Prepare an unpublished GitHub release with both editions (main only)
+        type: boolean
+        default: false
       runner:
         description: Build host (output always targets Apple Silicon)
         type: choice
@@ -13,13 +17,13 @@ permissions:
   contents: read
 jobs:
   build:
-    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    timeout-minutes: 15
     runs-on: ${{ inputs.runner == 'macos-15' && 'macos-15' || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
-      - name: Verify the application bundle and build the disk image
-        env:
-          OLLAPILOT_BUILD_DMG: ${{ runner.temp }}/OllaPilot-arm64.dmg
+      - name: Check shared helpers and test the dashboard
         run: |
           bash -n Install.command
           bash -n service.sh
@@ -32,13 +36,62 @@ jobs:
           env -u OLLAPILOT_BUILD_DMG python3 -m unittest discover -s tests
           xcrun swiftc -swift-version 5 -parse-as-library -D STOP_TESTS OllaPilot.swift ChatInterfaces.swift Guides.swift Models.swift Glossary.swift tests/StopServices.swift -o "$RUNNER_TEMP/test-stop"
           "$RUNNER_TEMP/test-stop"
-          bash Install.command --verify-build
-      - name: Save macOS test disk image
+          xcrun swiftc -swift-version 5 -parse-as-library -D STOP_TESTS -D FULL OllaPilot.swift ChatInterfaces.swift Guides.swift Models.swift Glossary.swift Full.swift Health.swift Manager.swift tests/StopServices.swift -o "$RUNNER_TEMP/test-full"
+          "$RUNNER_TEMP/test-full"
+      - name: Verify both editions and build disk images
+        id: package
+        run: |
+          echo "version=$(plutil -extract CFBundleShortVersionString raw Info.plist)" >> "$GITHUB_OUTPUT"
+          for edition in Lite Full; do
+            OLLAPILOT_EDITION="$edition" OLLAPILOT_BUILD_DMG="$RUNNER_TEMP/OllaPilot-$edition-arm64.dmg" bash Install.command --verify-build
+          done
+          cd "$RUNNER_TEMP"
+          for image in OllaPilot-{Lite,Full}-arm64.dmg; do
+            shasum -a 256 "$image" > "$image.sha256"
+            shasum -a 256 -c "$image.sha256"
+          done
+      - name: Save Lite disk image
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: OllaPilot-macOS-arm64
-          path: ${{ runner.temp }}/OllaPilot-arm64.dmg
+          name: OllaPilot-Lite-macOS-arm64
+          path: |
+            ${{ runner.temp }}/OllaPilot-Lite-arm64.dmg
+            ${{ runner.temp }}/OllaPilot-Lite-arm64.dmg.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+      - name: Save Full disk image
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: OllaPilot-Full-macOS-arm64
+          path: |
+            ${{ runner.temp }}/OllaPilot-Full-arm64.dmg
+            ${{ runner.temp }}/OllaPilot-Full-arm64.dmg.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  draft:
+    if: github.event_name == 'workflow_dispatch' && inputs.draft_release && github.ref == 'refs/heads/main'
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: OllaPilot-*-macOS-arm64
+          merge-multiple: true
+      - name: Verify both images and prepare a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cat OllaPilot-{Lite,Full}-arm64.dmg.sha256 > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          gh release create "v$VERSION" OllaPilot-{Lite,Full}-arm64.dmg SHA256SUMS \
+            --draft --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "OllaPilot $VERSION" \
+            --notes "Choose Lite or Full for Apple Silicon, macOS 14 or newer. Ad hoc signed development builds without Apple notarization."

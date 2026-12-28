@@ -17,6 +17,17 @@ struct StopServicesTests {
         precondition(AITerm.search("  rag  ").contains { $0.name.contains("(RAG)") })
         precondition(AITerm.search("TOKENS").contains { $0.name == "Tokens" })
         let notes = ModelNote.catalog
+#if FULL
+        let first = notes[0]
+        let threshold = UInt64(first.sizeMB) * 2_000_000
+        precondition(ModelFit.comfortable(first, ram: threshold))
+        precondition(!ModelFit.comfortable(first, ram: threshold - 1))
+        precondition(ModelFit.allowance(first) == Int64(first.sizeMB + 1000) * 1_000_000)
+        precondition(!LibraryLocation.valid(FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
+        let remote = try JSONDecoder().decode(LocalModel.self, from: Data(#"{"name":"sample","size":100,"remote_host":"example.org"}"#.utf8))
+        precondition(!remote.local)
+        print("Full memory, storage and remote model checks passed.")
+#endif
         precondition(notes.count == 16 && Set(notes.map { $0.id }).count == notes.count)
         precondition(notes.allSatisfy { $0.source.host == "ollama.com" && !$0.caution.isEmpty && !$0.example.isEmpty })
         precondition(ModelTask.allCases.allSatisfy { task in notes.contains { $0.matches(task, query: "") } })

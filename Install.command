@@ -1,7 +1,19 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
-echo "OllaPilot • Checking this Mac"
+edition=${OLLAPILOT_EDITION-Lite}
+sources=(OllaPilot.swift ChatInterfaces.swift Guides.swift Models.swift Glossary.swift)
+flags=(-swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -O)
+case "$edition" in
+    Lite) ;;
+    Full)
+        flags+=(-D FULL)
+        sources+=(Full.swift Health.swift Manager.swift)
+        ;;
+    *) echo "OLLAPILOT_EDITION must be Lite or Full."; exit 64 ;;
+esac
+name="OllaPilot $edition"
+echo "$name • Checking this Mac"
 mode=${1:-install}
 case "$mode" in
     install|--check|--verify-build) ;;
@@ -20,7 +32,7 @@ if [ "$(uname -m)" = arm64 ]; then echo "Ready: Apple Silicon"
 elif [ "$mode" = --verify-build ] && [ "$(uname -m)" = x86_64 ]; then
     echo "Cross-compiling for Apple Silicon. This Mac cannot run the test bundle."
 else missing "Use an Apple Silicon Mac. If using Rosetta, reopen Terminal in native mode."; fi
-for file in OllaPilot.png Info.plist OllaPilot.swift ChatInterfaces.swift Guides.swift Models.swift Glossary.swift service.sh desktop.sh libre.sh; do
+for file in OllaPilot.png Info.plist "${sources[@]}" service.sh desktop.sh libre.sh; do
     if [ ! -r "$file" ]; then missing "Cannot read $file. Extract the complete project and try again."; fi
 done
 if ! xcode-select -p >/dev/null 2>&1; then
@@ -31,7 +43,7 @@ else
     echo "Ready: Swift compiler and macOS SDK"
 fi
 if ! command -v codesign >/dev/null; then missing "macOS codesign is unavailable. Check your system tools and PATH."; fi
-dest="$HOME/Applications/OllaPilot.app"
+dest="$HOME/Applications/$name.app"
 if [ "$mode" != --verify-build ]; then
     if [ -e "$dest" ]; then missing "Move the existing $dest aside before reinstalling."; fi
     if [ -e "$HOME/Applications" ] && { [ ! -d "$HOME/Applications" ] || [ ! -w "$HOME/Applications" ]; }; then
@@ -51,9 +63,14 @@ else
 fi
 tmp=$(mktemp -d "$staging/.OllaPilot.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-app="$tmp/OllaPilot.app"
+app="$tmp/$name.app"
 mkdir -p "$app/Contents/"{MacOS,Resources}
 cp Info.plist "$app/Contents/"
+if [ "$edition" = Full ]; then
+    plutil -replace CFBundleIdentifier -string io.ollapilot.manager.full "$app/Contents/Info.plist"
+    plutil -replace CFBundleDisplayName -string "$name" "$app/Contents/Info.plist"
+    plutil -replace CFBundleName -string "$name" "$app/Contents/Info.plist"
+fi
 cp service.sh desktop.sh libre.sh "$app/Contents/Resources/"
 icons="$tmp/OllaPilot.iconset"
 mkdir "$icons"
@@ -64,7 +81,7 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$icons" -o "$app/Contents/Resources/OllaPilot.icns"
 test -s "$app/Contents/Resources/OllaPilot.icns"
-xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -O OllaPilot.swift ChatInterfaces.swift Guides.swift Models.swift Glossary.swift -o "$app/Contents/MacOS/OllaPilot"
+xcrun swiftc "${flags[@]}" "${sources[@]}" -o "$app/Contents/MacOS/OllaPilot"
 xcrun lipo "$app/Contents/MacOS/OllaPilot" -verify_arch arm64
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
@@ -76,16 +93,16 @@ if [ "$mode" = --verify-build ]; then
         if [ -e "$output" ] || [ -L "$output" ]; then echo "Build image already exists."; exit 1; fi
         payload="$tmp/payload"
         mkdir "$payload"
-        mv "$app" "$payload/OllaPilot.app"
+        mv "$app" "$payload/$name.app"
         ln -s /Applications "$payload/Applications"
         image="$tmp/OllaPilot.dmg"
-        hdiutil create -volname OllaPilot -srcfolder "$payload" -fs HFS+ -format UDZO "$image"
+        hdiutil create -volname "$name" -srcfolder "$payload" -fs HFS+ -format UDZO "$image"
         hdiutil verify "$image"
         mv -n "$image" "$output"
         test ! -e "$image"
         echo "Verified disk image: $output"
     fi
-    echo "Verified signed OllaPilot bundle and helper."
+    echo "Verified signed $name bundle and helper."
     exit 0
 fi
 if [ -e "$dest" ]; then

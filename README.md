@@ -1,6 +1,23 @@
-# OllaPilot 0.5
+# OllaPilot 0.6.0 · Lite and Full
 
 <img src="OllaPilot.png" width="112" alt="OllaPilot icon">
+
+## Choose an edition
+
+| Feature | Lite | Full |
+| --- | --- | --- |
+| Service setup, chat selection, guides, status, logs and version checks | Yes | Yes |
+| Guided setup, menu bar shortcuts and release notifications | | Yes |
+| Model downloads, unloading, deletion and test prompts | | Yes |
+| External model folder, resource readings and diagnostics | | Yes |
+
+Both are free development builds. Quit one before starting the other. Both use the same local services and Open WebUI data. Lite retains the original preference domain. Full has independent preferences. Quit older copies before upgrading. Closing the dashboard quits the app.
+
+In Full, select a chat interface and follow **Guided setup**. Once Ollama is running, open **Models**, choose a use, check the tag and license, then choose **Install**. Keep the sheet open. Canceling may leave partial files. Choose **Test** for a sample greeting and generation speed. Select the model inside your chat client. External servers are read-only in the manager. Unload releases memory. Delete removes the model for every client of that server.
+
+Memory guidance compares estimated download size with half of installed RAM. Context, other applications and the actual variant affect performance. The space check allows an extra GB. With Ollama stopped, **Storage & updates** can select a dedicated folder on a connected SSD. No files move. Reconnect that drive before starting or restore the default folder. Lite uses the default library. Optional launch checks contact GitHub at most daily. Updates require manual installation.
+
+**Diagnose & repair** shows system and service readings, identifies possible port conflicts and offers startup or recovery steps. Review the diagnostic summary before sharing it. The paper plane menu opens common controls while the app is running.
 
 ## Learn about local AI
 
@@ -31,9 +48,9 @@ Source preview for Apple Silicon Macs running macOS 14 or newer. The SwiftUI das
 
 ## Install the test build
 
-Open [macOS builds](https://github.com/ResonantEcho/OllaPilot/actions/workflows/mac.yml) while signed in and choose a successful main build from version 0.5 onward. Download the OllaPilot-macOS-arm64 artifact. Extract the ZIP, open the DMG, and drag OllaPilot into Applications. Quit any older instance first. The app is ad hoc signed and has no Apple notarization.
+Open [macOS builds](https://github.com/ResonantEcho/OllaPilot/actions/workflows/mac.yml) while signed in and choose a successful main build from version 0.6 onward. Download either OllaPilot-Lite-macOS-arm64 or OllaPilot-Full-macOS-arm64. Extract the ZIP, open the DMG, and drag OllaPilot into Applications. Quit any older instance first. The app is ad hoc signed and has no Apple notarization.
 
-Choose **Set up both** to review dependencies and available storage. **Install and start** checks both services before changing packages, installs only missing components, waits for Ollama, then starts Open WebUI. If needed, choose **Install Homebrew**. OllaPilot downloads the official package in the background and rechecks dependencies. macOS handles administrator approval. The dashboard also supports individual installs. No models are downloaded by OllaPilot.
+Choose **Set up both** to review dependencies and available storage. **Install and start** checks both services before changing packages, installs only missing components, waits for Ollama, then starts Open WebUI. If needed, choose **Install Homebrew**. OllaPilot downloads the official package in the background and rechecks dependencies. macOS handles administrator approval. The dashboard also supports individual installs. Setup itself leaves model selection to you.
 
 If a step fails, open **Setup log** or the service log and address the reported issue. Retry setup to keep completed installations. Startup checks wait up to about a minute for Ollama and five minutes for WebUI. A timeout does not kill the process. When both APIs respond, use **Open chat**. On a new WebUI installation create your first administrator account promptly.
 
@@ -48,7 +65,7 @@ Leave Gatekeeper enabled. Verify the source before installing. If macOS warns ab
 ### Source build steps
 
 1. Extract the ZIP. Review Install.command and service.sh. In Terminal type `cd `, drag the extracted project folder into the window and press Return.
-2. Run `bash Install.command --check` for a report without building. Run `bash Install.command` to repeat the checks, build the locally signed dashboard in ~/Applications and open it. If Apple Command Line Tools are missing, run `xcode-select --install`, finish setup and retry. This source preview is not notarized.
+2. Run `bash Install.command --check` for a report without building. Run `bash Install.command` for Lite or `OLLAPILOT_EDITION=Full bash Install.command` for Full to repeat the checks, build the locally signed dashboard in ~/Applications and open it. If Apple Command Line Tools are missing, run `xcode-select --install`, finish setup and retry. This source preview is not notarized.
 3. Select **Install** beside a service to review its requirements, storage budget and available home volume space. Use **Install Homebrew** if prompted. Open WebUI can use an existing uv without Homebrew. Confirm installation only after reviewing the plan.
 4. Install Ollama, then click Start. Wait for Online. Install Open WebUI, start it and wait for its API. First launch can require downloads. Show log opens the per-service file. Open WebUI opens your browser. Create the initial administrator account immediately, then download a model from the admin model settings.
 
@@ -68,7 +85,7 @@ Allow roughly 2 GB for the Ollama server and 10 GB for Open WebUI with Python an
 * WebUI uses uv with Python 3.12 in ~/Library/Application Support/OllaPilot/env. Its data lives in the sibling data folder. This creates a new account database. Existing external chats are not migrated. Keep backups of the entire OllaPilot support folder including hidden files. Logs append there and may contain private information.
 * Managed services bind to loopback. The dashboard polls /api/version every four seconds on ports 11434 and 8080. A compatible response on either port can look like an external service. An occupied port blocks startup. If startup stalls, check the log. Stop sends SIGTERM to the launched process only. Quit requests both stops without waiting for shutdown. Models and chats remain on disk.
 * Update checks contact Homebrew and PyPI on demand. Numeric comparison covers ordinary stable releases and ignores Homebrew revision suffixes. External installations can use different release channels. No upgrade is applied. To upgrade manually, stop the service and back up data first. Run `brew upgrade ollama` or `uv pip install --python "$HOME/Library/Application Support/OllaPilot/env/bin/python" --upgrade open-webui` and recheck.
-* To remove only the dashboard, quit it and move ~/Applications/OllaPilot.app to Trash. Packages, logs and user data remain.
+* To remove only the dashboard, quit it and move the selected OllaPilot app in ~/Applications to Trash. Packages, logs and user data remain.
 
 ## Verification
 
