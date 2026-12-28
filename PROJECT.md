@@ -2,7 +2,7 @@
 
 ## Current state
 
-OllaPilot 0.4 is a development build. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
+OllaPilot 0.5 is a development build. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
 
 ## Decisions
 
@@ -62,3 +62,9 @@ On a live Mac, verify the header with neither, either or both services managed, 
 ChatInterfaces.swift holds the eight choices, native desktop lifecycle, selection and local URL validation. The main dashboard routes only fixed client identifiers to the bundled helpers. desktop.sh restricts Homebrew to four casks. Never force quit or claim an existing application. libre.sh manages a dedicated local Compose project with ownership labels. Use the existing backup and logging rules. Third-party clients are downloaded separately. Check upstream terms before redistribution.
 
 Run shell syntax checks on desktop.sh and libre.sh too. Tests simulate Homebrew, macOS verification and Docker. The Mac workflow also runs Swift URL, selection and process tests. Before promoting to a stable release verify first launches, provider configuration, saved choices, stop-all with mixed ownership, Docker to Ollama connectivity and layouts in light and dark mode. Preserve the manual provider step until supported upstream configuration methods are verified.
+
+## Version 0.5 · Learning guides
+
+The dashboard opens both guides without requiring a service. Guides.swift contains the sheets and glossary search. Glossary.swift holds beginner definitions. Models.swift stores the dated snapshot, filters and links. Keep the family pull order, date, selected tag sizes and guide counts synchronized when refreshing the catalog. Check each exact tag against its Ollama listing. Do not treat family-wide capabilities as support in every variant. Separate embedding use from chat. Only explicit links leave the app.
+
+The Swift test harness checks table integrity, term lookup, filters and download units. On a Mac test opening both panels before setup, navigating with the keyboard, searching, scrolling, clipboard feedback, light and dark modes, and local use without connectivity.

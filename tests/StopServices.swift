@@ -12,6 +12,18 @@ struct StopServicesTests {
             try task.run()
             return task
         }
+        precondition(AITerm.all.count == 25)
+        precondition(Set(AITerm.all.map { $0.id }).count == AITerm.all.count)
+        precondition(AITerm.search("  rag  ").contains { $0.name.contains("(RAG)") })
+        precondition(AITerm.search("TOKENS").contains { $0.name == "Tokens" })
+        let notes = ModelNote.catalog
+        precondition(notes.count == 16 && Set(notes.map { $0.id }).count == notes.count)
+        precondition(notes.allSatisfy { $0.source.host == "ollama.com" && !$0.caution.isEmpty && !$0.example.isEmpty })
+        precondition(ModelTask.allCases.allSatisfy { task in notes.contains { $0.matches(task, query: "") } })
+        precondition(notes.filter { $0.matches(.small, query: "") }.allSatisfy { $0.sizeMB < 5000 })
+        precondition(notes.filter { $0.matches(.coding, query: "QWEN3-CODER") }.count == 1)
+        precondition(notes.filter { $0.matches(.search, query: "") }.first?.size == "274 MB")
+        print("Guide catalog, glossary, search and filter checks passed.")
         precondition(Chat.allCases.count == 8)
         precondition(Set(Chat.allCases.map { $0.id }).count == 8)
         precondition(Chat.allCases.filter { $0.desktop }.count == 4)

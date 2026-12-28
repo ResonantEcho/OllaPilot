@@ -521,6 +521,7 @@ struct Dashboard: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 14) {
             banner
+            GuideButtons()
             if !setup.busy && !setup.detail.isEmpty && !online {
                 Label(setup.detail, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }

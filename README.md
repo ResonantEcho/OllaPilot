@@ -1,6 +1,12 @@
-# OllaPilot 0.4
+# OllaPilot 0.5
 
 <img src="OllaPilot.png" width="112" alt="OllaPilot icon">
+
+## Learn about local AI
+
+Choose **What is AI?** to follow a question from the chat app to Ollama and back. **Key terms** explains 25 concepts with examples. **Popular local models** compares 16 families by task, strengths, limitations and sample use. Search by name, filter by task or sort by download size. Copy a tag for a model picker or visit its official listing. These controls do not download or run models.
+
+Both guides work offline, even before setup. External links need a connection. The December 27, 2026 snapshot uses [Ollama library](https://ollama.com/library) family pull counts and one selected local tag per family. Pull counts are not unique users or quality ratings. Sizes and availability can change. The suggested uses are editorial guidance, not benchmarks. Check the exact tag's license and hardware needs before use.
 
 ## Choose a chat interface
 
@@ -25,7 +31,7 @@ Source preview for Apple Silicon Macs running macOS 14 or newer. The SwiftUI das
 
 ## Install the test build
 
-Open [macOS builds](https://github.com/ResonantEcho/OllaPilot/actions/workflows/mac.yml) while signed in and choose a successful main build from version 0.4 onward. Download the OllaPilot-macOS-arm64 artifact. Extract the ZIP, open the DMG, and drag OllaPilot into Applications. Quit any older instance first. The app is ad hoc signed and has no Apple notarization.
+Open [macOS builds](https://github.com/ResonantEcho/OllaPilot/actions/workflows/mac.yml) while signed in and choose a successful main build from version 0.5 onward. Download the OllaPilot-macOS-arm64 artifact. Extract the ZIP, open the DMG, and drag OllaPilot into Applications. Quit any older instance first. The app is ad hoc signed and has no Apple notarization.
 
 Choose **Set up both** to review dependencies and available storage. **Install and start** checks both services before changing packages, installs only missing components, waits for Ollama, then starts Open WebUI. If needed, choose **Install Homebrew**. OllaPilot downloads the official package in the background and rechecks dependencies. macOS handles administrator approval. The dashboard also supports individual installs. No models are downloaded by OllaPilot.
 

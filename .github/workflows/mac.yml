@@ -30,7 +30,7 @@ jobs:
           test -s "$RUNNER_TEMP/authorize.applescript"
           osacompile -o "$RUNNER_TEMP/authorize.scpt" "$RUNNER_TEMP/authorize.applescript"
           env -u OLLAPILOT_BUILD_DMG python3 -m unittest discover -s tests
-          xcrun swiftc -swift-version 5 -parse-as-library -D STOP_TESTS OllaPilot.swift ChatInterfaces.swift tests/StopServices.swift -o "$RUNNER_TEMP/test-stop"
+          xcrun swiftc -swift-version 5 -parse-as-library -D STOP_TESTS OllaPilot.swift ChatInterfaces.swift Guides.swift Models.swift Glossary.swift tests/StopServices.swift -o "$RUNNER_TEMP/test-stop"
           "$RUNNER_TEMP/test-stop"
           bash Install.command --verify-build
       - name: Save macOS test disk image
