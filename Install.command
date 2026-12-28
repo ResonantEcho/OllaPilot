@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")"
 edition=${OLLAPILOT_EDITION-Lite}
-sources=(OllaPilot.swift ChatInterfaces.swift Guides.swift Models.swift Glossary.swift)
+sources=(OllaPilot.swift InstallControl.swift ChatInterfaces.swift Guides.swift Models.swift Glossary.swift)
 flags=(-swift-version 5 -parse-as-library -target arm64-apple-macos14.0 -O)
 case "$edition" in
     Lite) ;;
@@ -32,7 +32,7 @@ if [ "$(uname -m)" = arm64 ]; then echo "Ready: Apple Silicon"
 elif [ "$mode" = --verify-build ] && [ "$(uname -m)" = x86_64 ]; then
     echo "Cross-compiling for Apple Silicon. This Mac cannot run the test bundle."
 else missing "Use an Apple Silicon Mac. If using Rosetta, reopen Terminal in native mode."; fi
-for file in OllaPilot.png Info.plist "${sources[@]}" service.sh desktop.sh libre.sh; do
+for file in OllaPilot.png Info.plist "${sources[@]}" service.sh desktop.sh libre.sh cancel.sh; do
     if [ ! -r "$file" ]; then missing "Cannot read $file. Extract the complete project and try again."; fi
 done
 if ! xcode-select -p >/dev/null 2>&1; then
@@ -71,7 +71,7 @@ if [ "$edition" = Full ]; then
     plutil -replace CFBundleDisplayName -string "$name" "$app/Contents/Info.plist"
     plutil -replace CFBundleName -string "$name" "$app/Contents/Info.plist"
 fi
-cp service.sh desktop.sh libre.sh "$app/Contents/Resources/"
+cp service.sh desktop.sh libre.sh cancel.sh "$app/Contents/Resources/"
 icons="$tmp/OllaPilot.iconset"
 mkdir "$icons"
 for size in 16 32 128 256 512; do
@@ -86,7 +86,7 @@ xcrun lipo "$app/Contents/MacOS/OllaPilot" -verify_arch arm64
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 test -x "$app/Contents/MacOS/OllaPilot"
-for script in service.sh desktop.sh libre.sh; do cmp "$app/Contents/Resources/$script" "$script"; done
+for script in service.sh desktop.sh libre.sh cancel.sh; do cmp "$app/Contents/Resources/$script" "$script"; done
 if [ "$mode" = --verify-build ]; then
     if [ -n "${OLLAPILOT_BUILD_DMG:-}" ]; then
         output="$OLLAPILOT_BUILD_DMG"

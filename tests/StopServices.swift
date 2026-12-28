@@ -4,7 +4,7 @@ import Foundation
 @main
 struct StopServicesTests {
     @MainActor
-    static func main() throws {
+    static func main() async throws {
         func sleeper() throws -> Process {
             let task = Process()
             task.executableURL = URL(fileURLWithPath: "/bin/sleep")
@@ -69,5 +69,36 @@ struct StopServicesTests {
             precondition(external.isRunning)
         }
         print("Stop services passed all four managed process combinations.")
+        let control = InstallControl()
+        for code in [130, 0] {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/bash")
+            process.arguments = ["-c", """
+                control=$OLLAPILOT_CONTROL
+                for ((n=0; n<100; n++)); do
+                    if [ -e "$control/cancel" ]; then exit \(code); fi
+                    sleep 0.05
+                done
+                exit 1
+                """]
+            let result = Task { try await control.run(process) }
+            for _ in 0..<100 {
+                if control.directory != nil { break }
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
+            guard let path = control.directory else { fatalError("Helper did not start") }
+            control.cancel()
+            control.cancel()
+            precondition(control.requested)
+            do {
+                let completed = try await result.value
+                precondition(code == 0 && completed && !control.notice.isEmpty)
+            } catch is CancellationError {
+                precondition(code == 130)
+            }
+            precondition(!control.requested && control.directory == nil)
+            precondition(!FileManager.default.fileExists(atPath: path.path))
+        }
+        print("Cancellation, repeated requests, late completion and cleanup passed.")
     }
 }

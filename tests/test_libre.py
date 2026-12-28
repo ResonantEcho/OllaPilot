@@ -10,6 +10,7 @@ class Libre(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix='Local Mac ')
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
+        (self.home/'cancel.sh').write_bytes((Path(__file__).resolve().parents[1]/'cancel.sh').read_bytes())
         self.dir = self.home/'Library/Application Support/OllaPilot/LibreChat'
         self.env = dict(HOME=tmp.name, PATH='/usr/bin:/bin')
         self.script = self.home/'libre.sh'
@@ -54,6 +55,32 @@ esac
         self.env.update(DOWN='0',DOCKER_HOST='tcp://remote:2375')
         self.assertIn('Required:',self.call('preflight'))
         self.call('install',False)
+
+    def test_cancel_docker_pull_then_retry(self):
+        control = self.home/'control'
+        control.mkdir(mode=0o700)
+        self.env['OLLAPILOT_CONTROL'] = str(control)
+        docker = self.home/'bin/docker'
+        original = docker.read_text()
+        docker.write_text(original.replace('pull) exit ${FAIL:-0} ;;', '''
+pull)
+    trap 'touch "$HOME/stopped"; exit 143' TERM
+    touch "$HOME/control/cancel"
+    for ((n=0; n<80; n++)); do sleep 0.05; done
+    exit 7 ;;
+'''))
+        result = subprocess.run(['bash', self.script, 'install'], env=self.env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 130, result.stderr)
+        self.assertTrue((self.home/'stopped').exists())
+        self.assertEqual((self.home/'calls').read_text().count('pull '), 1)
+        self.assertFalse(self.dir.exists())
+        docker.write_text(original)
+        retry = self.home/'second'
+        retry.mkdir(mode=0o700)
+        self.env['OLLAPILOT_CONTROL'] = str(retry)
+        self.call('install')
+        self.assertEqual(self.call('status'), 'installed')
 
     def test_install_checkpoints(self):
         progress = self.home/'progress'

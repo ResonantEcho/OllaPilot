@@ -15,6 +15,7 @@ class Desktop(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="Olla Home ")
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
+        (self.home/'cancel.sh').write_bytes((Path(__file__).resolve().parents[1]/'cancel.sh').read_bytes())
         self.system = self.home / "System Apps"
         self.system.mkdir()
         self.bin = self.home / "bin"
@@ -61,6 +62,27 @@ echo '{"version":"1.2.3"}' ''')
                 self.assertEqual(self.call(key,"path"),str(self.system / (name+".app")))
                 self.call(key,"install",False)
         self.assertEqual(len(self.log.read_text().splitlines()),4)
+
+    def test_cancel_before_cask_install(self):
+        control = self.home/'control'
+        control.mkdir(mode=0o700)
+        (control/'cancel').touch()
+        result = subprocess.run(['bash', self.script, 'cherry', 'install'],
+            env=dict(HOME=str(self.home), PATH='/usr/bin:/bin', OLLAPILOT_CONTROL=str(control)),
+            capture_output=True, text=True, timeout=8)
+        self.assertEqual(result.returncode, 130, result.stderr)
+        self.assertFalse(self.log.exists())
+
+    def test_late_cancel_still_verifies_desktop(self):
+        control = self.home/'control'
+        control.mkdir(mode=0o700)
+        with (self.bin/'brew').open('a') as script:
+            script.write('[ -f "$HOME/control/protected" ] || exit 9\ntouch "$HOME/control/cancel"\n')
+        self.stub('spctl', '[ -f "$HOME/control/protected" ] && touch "$HOME/verified"')
+        self.call('cherry', 'install', OLLAPILOT_CONTROL=str(control))
+        self.assertTrue((control/'cancel').exists())
+        self.assertTrue((self.home/'verified').exists())
+        self.assertTrue((self.system/'Cherry Studio.app/Contents/Info.plist').exists())
 
     def test_install_checkpoint(self):
         progress = self.home/'progress'

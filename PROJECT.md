@@ -2,7 +2,7 @@
 
 ## Current state
 
-OllaPilot 0.6.1 has Lite and Full development builds. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
+OllaPilot 0.6.2 has Lite and Full development builds. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
 
 ## Decisions
 
@@ -80,3 +80,9 @@ Run the verification command again with OLLAPILOT_EDITION=Full. CI runs both Swi
 Full keeps the banner and active install progress above the scroll area. Four collapsed sections remember their state in Full preferences. Poll services at dashboard level while collapsed. Lite retains card polling. InstallStage uses one owner-only file in Application Support under the existing process lock. Helpers write a current step, total and short label. No log scraping or elapsed-time estimates. Nested combined installs report only the missing packages. The active step remains indeterminate until the helper advances. Model downloads keep their separate per-layer meter.
 
 Check the Swift stage parser in the Full harness and the helper tests on every build. Verify on a live Mac with a slow connection, cancellation of Homebrew authorization, a failed install, a second run with one component missing, resizing and relaunch with sections closed.
+
+## 0.6.2 · Cancel Installation in both editions
+
+InstallControl.swift runs one package helper at a time. It creates a private temporary directory per invocation. The cancel marker is a request. Exit 130 plus an outstanding request acknowledges it. A completed standalone package remains a success, while cancellation during combined installation suppresses subsequent automatic startup. Wait for helper exit before clearing busy state and removing the directory. Keep launch, stop and model operations independent.
+
+Bundle cancel.sh alongside all helpers. Only terminate a directly owned download child. Protect Homebrew, macOS authorization, uv, environment creation, writes and verification. Never uninstall completed packages, purge shared caches or delete chat data on cancel. Run the shell checks including cancel.sh, Python suite and both Swift harnesses. Verify the pinned buttons, protected-step messaging, canceled authorization, partial setup retry and cleanup on a live Mac before public release.

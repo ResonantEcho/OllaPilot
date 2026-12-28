@@ -161,6 +161,7 @@ final class Clients: ObservableObject {
         let process = command(chat.id, action)
         process.standardOutput = file
         process.standardError = file
+        if action == "install" { return try await InstallControl.shared.run(process) }
         return try await withCheckedThrowingContinuation { (done: CheckedContinuation<Bool, Error>) in
             process.terminationHandler = { p in done.resume(returning: p.terminationStatus == 0) }
             do { try process.run() } catch { done.resume(throwing: error) }
@@ -234,6 +235,9 @@ final class Clients: ObservableObject {
                 }
                 if !success { notices[chat] = "Could not \(action) \(chat.title). See the log for details." }
                 else if action == "install" && !installed(chat) { notices[chat] = "Installation not detected. Check the log." }
+            } catch is CancellationError {
+                await scan(chat)
+                notices[chat] = InstallControl.canceled
             } catch { notices[chat] = error.localizedDescription }
         }
     }

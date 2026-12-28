@@ -145,22 +145,38 @@ final class Service: ObservableObject {
             try file.write(contentsOf: Data("\n[\(Date())] \(action)\n".utf8))
             p.standardOutput = file
             p.standardError = file
+            if install {
+                installer = p
+                message = ""
+                Task {
+                    defer { try? file.close() }
+                    do {
+                        let success = try await InstallControl.shared.run(p)
+                        message = success ? "Installation complete." : "Installation failed. See log for details."
+                    } catch is CancellationError { message = InstallControl.canceled }
+                    catch { message = error.localizedDescription }
+                    installer = nil
+                    local = ""
+                    await refresh()
+                }
+                return
+            }
             p.terminationHandler = { [weak self] finished in
                 Task { @MainActor in
                     guard let self else { return }
                     let expected = self.stopping
-                    if install { self.installer = nil; self.local = "" }
-                    else { self.child = nil; self.stopping = false }
+                    self.child = nil
+                    self.stopping = false
                     if !expected && finished.terminationStatus != 0 {
                         self.local = ""
                         self.message = "Command failed (\(finished.terminationStatus)). See log for details."
-                    } else if install { self.message = "Installation complete." }
+                    }
                     await self.refresh()
                 }
             }
             message = ""
             try p.run()
-            if install { installer = p } else { child = p }
+            child = p
         } catch { message = error.localizedDescription }
     }
     var canStop: Bool { child?.isRunning == true && !stopping }
@@ -208,11 +224,13 @@ final class Setup: ObservableObject {
                     let p = command("both", "setup")
                     p.standardOutput = file
                     p.standardError = file
-                    let success = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
-                        p.terminationHandler = { process in done.resume(returning: process.terminationStatus == 0) }
-                        do { try p.run() } catch { done.resume(returning: false) }
-                    }
+                    let success = try await InstallControl.shared.run(p, combined: true)
                     guard success else { detail = "Setup paused. Check the setup log and retry."; return }
+                } catch is CancellationError {
+                    detail = "Setup canceled. Completed packages were kept. Retry setup to continue."
+                    await model.refresh()
+                    await web.refresh()
+                    return
                 } catch { detail = error.localizedDescription; return }
             }
             for service in [model, web] {
@@ -250,6 +268,7 @@ struct InstallSheet: View {
     @State private var inspecting = true
     @State private var pass = 0
     @State private var brewError = false
+    @State private var brewCanceled = false
     private func installBrew() {
         guard !setup.busy else { return }
         setup.busy = true
@@ -258,9 +277,14 @@ struct InstallSheet: View {
 #endif
         setup.detail = "Installing Homebrew…"
         brewError = false
+        brewCanceled = false
         Task {
-            let result = await capture("homebrew", "install")
-            brewError = result == nil
+            let process = command("homebrew", "install")
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            do { brewError = !(try await InstallControl.shared.run(process)) }
+            catch is CancellationError { brewCanceled = true }
+            catch { brewError = true }
             setup.detail = ""
             setup.busy = false
             inspecting = true
@@ -309,17 +333,20 @@ struct InstallSheet: View {
                     }
                 }
             }
-            HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("Check again") { inspecting = true; pass += 1 }.disabled(inspecting)
-                Button(plan.id == "both" ? "Install and start" : "Install") {
-                    dismiss()
-                    confirm()
-                }.buttonStyle(.borderedProminent)
-                    .disabled(inspecting || report.isEmpty || report.contains("Required:"))
+            if brewCanceled { Text("Homebrew installation canceled. You can retry above.") }
+            CancelInstallation()
+            if !setup.busy {
+                HStack {
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Spacer()
+                    Button("Check again") { inspecting = true; pass += 1 }.disabled(inspecting)
+                    Button(plan.id == "both" ? "Install and start" : "Install") {
+                        dismiss()
+                        confirm()
+                    }.buttonStyle(.borderedProminent)
+                        .disabled(inspecting || report.isEmpty || report.contains("Required:"))
+                }
             }
-            .disabled(setup.busy)
         }.padding(24).frame(width: 510)
         .interactiveDismissDisabled(setup.busy)
         .task(id: pass) {
@@ -645,6 +672,7 @@ struct Dashboard: View {
             } else if busy {
                 ProgressView().progressViewStyle(.linear).padding(.horizontal, 26)
             }
+            if plan == nil { CancelInstallation().padding(.horizontal, 26) }
             ScrollView { sections }
         }
         .onChange(of: model.message) { _, message in
@@ -674,6 +702,8 @@ struct Dashboard: View {
 #if FULL
             fullDashboard
 #else
+        VStack(spacing: 0) {
+        if plan == nil { CancelInstallation().padding(.horizontal, 20).padding(.top, 8) }
         ScrollView {
           VStack(alignment: .leading, spacing: 14) {
             banner
@@ -698,6 +728,7 @@ struct Dashboard: View {
             }.font(.callout).padding(.horizontal, 4)
         }
           .padding(20)
+        }
         }
 #endif
         }

@@ -2,6 +2,10 @@
 # LibreChat runs independently of the dashboard. Keep private settings out of logs.
 set -eu
 umask 077
+control=
+if [[ "${1:-}" = install ]] && [[ -n "${OLLAPILOT_CONTROL:-}" ]]; then
+    source "$(/usr/bin/dirname "$0")/cancel.sh"
+fi
 # Full pre-creates a private checkpoint file. Progress is optional and never part of command output.
 progress_path=${OLLAPILOT_PROGRESS:-}
 unset OLLAPILOT_PROGRESS
@@ -59,7 +63,11 @@ check() {
     return "$blocked"
 }
 pull() {
-    docker pull "$1" >&2 || return 1
+    if [ -n "$control" ]; then
+        cancelable_download docker pull "$1" >&2 || return $?
+    else
+        docker pull "$1" >&2 || return 1
+    fi
     local digest
     digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$1") || return 1
     [[ "$digest" =~ ^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$ ]] || return 1
@@ -72,6 +80,7 @@ setup() {
     app_image=$(pull "$api")
     checkpoint 3 4 "Downloading the MongoDB image"
     mongo_image=$(pull "$db")
+    if [ -n "$control" ]; then protect_install; fi
     checkpoint 4 4 "Configuring and validating LibreChat"
     if [ ! -d "$dir" ]; then
         mkdir -p "$(dirname "$dir")"

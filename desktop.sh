@@ -1,6 +1,10 @@
 #!/bin/bash
 # Fixed Homebrew cask allowlist. Never accept a URL, executable or arbitrary cask.
 set -euo pipefail
+control=
+if [[ "${2:-}" = install ]] && [[ -n "${OLLAPILOT_CONTROL:-}" ]]; then
+    source "$(/usr/bin/dirname "$0")/cancel.sh"
+fi
 # Full pre-creates a private checkpoint file. Progress is optional and never part of command output.
 progress_path=${OLLAPILOT_PROGRESS:-}
 unset OLLAPILOT_PROGRESS
@@ -80,6 +84,7 @@ case "${2:-}" in
     install)
         checkpoint 1 3 "Checking Homebrew and destination"
         preflight >&2 || exit 1
+        if [ -n "$control" ]; then protect_install; fi
         mkdir -p "$destination"
         checkpoint 2 3 "Installing $name with Homebrew"
         "$brew" install --quiet --cask --appdir="$destination" "homebrew/cask/$cask" </dev/null

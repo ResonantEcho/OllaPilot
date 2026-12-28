@@ -1,4 +1,4 @@
-# OllaPilot 0.6.1 · Lite and Full
+# OllaPilot 0.6.2 · Lite and Full
 
 <img src="OllaPilot.png" width="112" alt="OllaPilot icon">
 
@@ -12,6 +12,8 @@
 | External model folder, resource readings and diagnostics | | Yes |
 
 In Full, expand **Ollama**, **Chat**, **Models & tools** or **Learn & setup** as needed. OllaPilot remembers which sections you leave open. During installation, the current step and elapsed time stay visible. Filled segments mark completed steps. The moving segment represents the current step. Steps can take different amounts of time.
+
+**Cancel Installation** is available in both editions during setup and in the Homebrew sheet. OllaPilot can stop its own Homebrew installer download and LibreChat image pulls. Package managers handle their own downloads and writes together. A request during those steps waits until the next safe boundary. The final package may finish. Keep OllaPilot open until it reports the result. Retry from the dashboard to recheck dependencies and reuse completed work. Cached downloads can remain.
 
 Both are free development builds. Quit one before starting the other. Both use the same local services and Open WebUI data. Lite retains the original preference domain. Full has independent preferences. Quit older copies before upgrading. Closing the dashboard quits the app.
 

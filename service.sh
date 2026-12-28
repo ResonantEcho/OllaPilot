@@ -1,6 +1,10 @@
 #!/bin/bash
 set -eu
 umask 077
+control=
+if [[ "${2:-}" = install || "${2:-}" = setup ]] && [[ -n "${OLLAPILOT_CONTROL:-}" ]]; then
+    source "$(/usr/bin/dirname "$0")/cancel.sh"
+fi
 # Full pre-creates a private checkpoint file. Progress is optional and never part of command output.
 progress_path=${OLLAPILOT_PROGRESS:-}
 unset OLLAPILOT_PROGRESS
@@ -27,7 +31,8 @@ install_homebrew() (
     work=$(mktemp -d "${TMPDIR:-/tmp}/ollapilot.XXXXXXXX")
     trap 'rm -rf "$work"' EXIT
     download() {
-        curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 2 --connect-timeout 15 --max-time 300 --max-filesize 268435456 -o "$2" "$1"
+        set -- curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 2 --connect-timeout 15 --max-time 300 --max-filesize 268435456 -o "$2" "$1"
+        if [ -n "$control" ]; then cancelable_download "$@"; else "$@"; fi
     }
     download https://api.github.com/repos/Homebrew/brew/releases/latest "$work/release.json"
     for ((i=0; i<32; i++)); do
@@ -57,6 +62,7 @@ actual=$(/usr/bin/shasum -a 256 "$dir/Homebrew.pkg")
 /usr/sbin/installer -pkg "$dir/Homebrew.pkg" -target /
 PRIVILEGED
 )
+            if [ -n "$control" ]; then protect_install; fi
             checkpoint 4 5 "Installing Homebrew · Approve the macOS prompt if asked"
             osascript - "$script" "$pkg" "${digest#sha256:}" <<'APPLESCRIPT' >/dev/null
 on run argv
@@ -173,15 +179,23 @@ setup_pair() {
         fi
     done
     if [ "$1" = preflight ]; then return 0; fi
+    if [ -n "$control" ]; then check_cancel; fi
     if [ "$failed" -ne 0 ]; then return 1; fi
     # Each installer rechecks its service to catch changes since the combined plan.
     if [ "${#pending[@]}" -gt 0 ]; then
-        local step=0
+        local step=0 result
         for id in "${pending[@]}"; do
             select_service "$id"
             step=$((step + 1))
             checkpoint "$step" "${#pending[@]}" "Installing $label"
-            /bin/bash "$0" "$id" install || { echo "Required: $id installation failed. Check the setup log and retry."; return 1; }
+            if OLLAPILOT_CONTROL="$control" /bin/bash "$0" "$id" install; then
+                if [ -n "$control" ]; then resume_cancel; fi
+            else
+                result=$?
+                if [ "$result" -eq 130 ]; then return 130; fi
+                echo "Required: $id installation failed. Check the setup log and retry."
+                return 1
+            fi
         done
     fi
 }
@@ -199,6 +213,7 @@ case "$2" in
         ;;
     install)
         check_install "$1" >&2 || exit 1
+        if [ -n "$control" ]; then protect_install; fi
         mkdir -p "$root/data"
         cd "$root"
         if [ "$1" = ollama ]; then
@@ -208,8 +223,10 @@ case "$2" in
         else
             checkpoint 1 4 "Preparing the uv package manager"
             if ! command -v uv >/dev/null; then "$brew" install uv; fi
+            if [ -n "$control" ]; then check_cancel; fi
             checkpoint 2 4 "Preparing Python 3.12"
             if [ ! -x env/bin/python ]; then uv venv --python 3.12 env; fi
+            if [ -n "$control" ]; then check_cancel; fi
             checkpoint 3 4 "Installing Open WebUI and dependencies"
             uv pip install --python env/bin/python open-webui
             checkpoint 4 4 "Checking the Open WebUI installation"

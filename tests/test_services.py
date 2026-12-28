@@ -7,6 +7,7 @@ class Services(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory(prefix='Mac Home ')
         self.addCleanup(tmp.cleanup)
         self.home = P(tmp.name)
+        (self.home/'cancel.sh').write_bytes((source/'cancel.sh').read_bytes())
         self.env = dict(HOME=tmp.name, PATH='/usr/bin:/bin')
         self.script = self.home/'service.sh'
         self.script.write_text((source/'service.sh').read_text()
@@ -30,7 +31,7 @@ class Services(unittest.TestCase):
         self.assertEqual(p.returncode==0,ok,p.stderr+p.stdout)
         return p.stdout.strip()
     def check_build(self, ok):
-        for name in ('OllaPilot.png','Install.command','service.sh','Info.plist','OllaPilot.swift','ChatInterfaces.swift','Guides.swift','Models.swift','Glossary.swift','desktop.sh','libre.sh'):
+        for name in ('OllaPilot.png','Install.command','service.sh','cancel.sh','Info.plist','OllaPilot.swift','InstallControl.swift','ChatInterfaces.swift','Guides.swift','Models.swift','Glossary.swift','desktop.sh','libre.sh'):
             (self.home/name).write_bytes((source/name).read_bytes())
         env = dict(self.env,PATH=str(self.home/'bin')+':/usr/bin:/bin')
         p=subprocess.run(['bash',self.home/'Install.command','--check'],env=env,capture_output=True,text=True)
@@ -83,6 +84,97 @@ class Services(unittest.TestCase):
         self.stub('osascript','cat >/dev/null; cp "$HOME/bin/fake-python" "$HOME/bin/brew"')
         self.assertIn('Homebrew installed',self.call('homebrew','install'))
         self.assertEqual(progress.read_text().strip(), '5|5|Checking Homebrew')
+    def test_cancel_before_service_install(self):
+        control = self.home/'control'
+        control.mkdir(mode=0o700)
+        (control/'cancel').touch()
+        self.env['OLLAPILOT_CONTROL'] = str(control)
+        for service, action in [('ollama', 'install'), ('web', 'install'), ('both', 'setup')]:
+            result = subprocess.run(['bash', self.script, service, action], env=self.env,
+                                    capture_output=True, text=True, timeout=8)
+            self.assertEqual(result.returncode, 130, result.stderr)
+        self.assertFalse((self.home/'bin/ollama').exists())
+        self.assertFalse((self.home/'Library/Application Support/OllaPilot/env').exists())
+
+    def test_reject_public_control_directory(self):
+        control = self.home/'control'
+        control.mkdir()
+        control.chmod(0o755)
+        self.env['OLLAPILOT_CONTROL'] = str(control)
+        self.call('ollama', 'install', False)
+        self.assertFalse((self.home/'bin/ollama').exists())
+
+    def test_cancel_web_after_environment_creation(self):
+        control = self.home/'control'
+        control.mkdir(mode=0o700)
+        self.env['OLLAPILOT_CONTROL'] = str(control)
+        self.stub('uv', '''
+case "$1" in
+    --version) exit 0 ;;
+    python) exit 1 ;;
+    venv) mkdir -p env/bin; cp "$HOME/bin/fake-python" env/bin/python; touch "$HOME/control/cancel" ;;
+    pip) echo "pip install"; touch env/bin/open-webui; chmod +x env/bin/open-webui ;;
+esac
+''')
+        result = subprocess.run(['bash', self.script, 'web', 'install'], env=self.env,
+                                capture_output=True, text=True, timeout=8)
+        self.assertEqual(result.returncode, 130, result.stderr)
+        self.assertNotIn('pip install', result.stdout)
+        self.assertTrue((self.home/'Library/Application Support/OllaPilot/env/bin/python').exists())
+        retry = self.home/'retry'
+        retry.mkdir(mode=0o700)
+        self.env['OLLAPILOT_CONTROL'] = str(retry)
+        self.assertIn('pip install', self.call('web', 'install'))
+
+    def test_cancel_pair_preserves_completed_package_and_retry(self):
+        control = self.home/'control'
+        control.mkdir(mode=0o700)
+        self.env['OLLAPILOT_CONTROL'] = str(control)
+        root = self.home/'Library/Application Support/OllaPilot'
+        (root/'data').mkdir(parents=True)
+        history = root/'data/history'
+        history.write_text('existing chat')
+        self.stub('brew', '''
+if [ "$1" = --version ]; then exit 0; fi
+[ -f "$HOME/control/protected" ] || exit 9
+touch "$HOME/control/cancel"
+echo installed >> "$HOME/installs"
+cp "$HOME/bin/fake-python" "$HOME/bin/ollama"
+''')
+        result = subprocess.run(['bash', self.script, 'both', 'setup'], env=self.env,
+                                capture_output=True, text=True, timeout=8)
+        self.assertEqual(result.returncode, 130, result.stderr)
+        self.assertTrue((self.home/'bin/ollama').exists())
+        self.assertFalse((root/'env').exists())
+        retry = self.home/'fresh control'
+        retry.mkdir(mode=0o700)
+        self.env['OLLAPILOT_CONTROL'] = str(retry)
+        self.assertIn('pip install', self.call('both', 'setup'))
+        self.assertEqual((self.home/'installs').read_text().splitlines(), ['installed'])
+        self.assertEqual(history.read_text(), 'existing chat')
+
+    def test_cancel_homebrew_transfer_removes_staging(self):
+        control = self.home/'control'
+        control.mkdir(mode=0o700)
+        self.env.update(OLLAPILOT_CONTROL=str(control), TMPDIR=str(self.home))
+        (self.home/'bin/brew').unlink()
+        path = 'export PATH=/usr/bin:/bin:/usr/sbin:/sbin'
+        self.assertIn(path, self.script.read_text())
+        self.script.write_text(self.script.read_text().replace(path, 'export PATH="$HOME/bin:/usr/bin:/bin"'))
+        self.stub('osascript','touch "$HOME/asked"; exit 1')
+        self.stub('curl', '''
+trap 'touch "$HOME/stopped"; exit 143' TERM
+touch "$HOME/control/cancel"
+for ((n=0; n<80; n++)); do sleep 0.05; done
+exit 7
+''')
+        result = subprocess.run(['bash', self.script, 'homebrew', 'install'], env=self.env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 130, result.stderr)
+        self.assertTrue((self.home/'stopped').exists())
+        self.assertFalse((self.home/'asked').exists())
+        self.assertFalse(list(self.home.glob('ollapilot.*')))
+
     def test_combined_checkpoints(self):
         progress = self.home/'progress'
         progress.touch()
@@ -220,7 +312,7 @@ class Services(unittest.TestCase):
         import plistlib, struct
         info = plistlib.loads((source/'Info.plist').read_bytes())
         self.assertEqual(info['CFBundleIconFile'], 'OllaPilot.icns')
-        self.assertEqual(info['CFBundleShortVersionString'], '0.6.1')
+        self.assertEqual(info['CFBundleShortVersionString'], '0.6.2')
         with (source/'OllaPilot.png').open('rb') as f:
             header = f.read(24)
         self.assertEqual(header[:8], bytes.fromhex('89504e470d0a1a0a'))
