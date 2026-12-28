@@ -2,13 +2,16 @@ import SwiftUI
 import AppKit
 
 let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/OllaPilot")
-let helper = Bundle.main.url(forResource: "service", withExtension: "sh")!
+
 
 
 func command(_ id: String, _ action: String) -> Process {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/bin/bash")
-    p.arguments = [helper.path, id, action]
+    let desktop = Chat(rawValue: id)?.desktop == true
+    let script = desktop ? "desktop" : (id == "libre" ? "libre" : "service")
+    let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/" + script + ".sh")
+    p.arguments = [helper.path] + (id == "libre" ? [action] : [id, action])
     p.standardInput = FileHandle.nullDevice
     return p
 }
@@ -378,15 +381,25 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
     let model = Service(true)
     let web = Service(false)
     let setup = Setup()
+    let clients = Clients()
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if setup.busy || model.installer != nil || web.installer != nil {
+        if clients.busy || setup.busy || model.installer != nil || web.installer != nil {
             let alert = NSAlert()
-            alert.messageText = "Installation is still running"
-            alert.informativeText = "Wait for the installer to finish before quitting."
+            alert.messageText = "An operation is still running"
+            alert.informativeText = "Wait for it to finish before quitting."
             alert.runModal()
             sender.windows.first { $0.title == "OllaPilot" }?.makeKeyAndOrderFront(nil)
             return .terminateCancel
+        }
+        for chat in Array(clients.owned.keys) { clients.quit(chat) }
+        if clients.managesLibre {
+            Task {
+                await clients.stopAll()
+                Service.stopAll(model: model, web: web)
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+            return .terminateLater
         }
         Service.stopAll(model: model, web: web)
         return .terminateNow
@@ -400,8 +413,8 @@ struct OllaPilot: App {
     @NSApplicationDelegateAdaptor(Lifecycle.self) private var lifecycle
     var body: some Scene {
         Window("OllaPilot", id: "dashboard") {
-            Dashboard(model: lifecycle.model, web: lifecycle.web, setup: lifecycle.setup)
-        }.windowResizability(.contentSize)
+            Dashboard(model: lifecycle.model, web: lifecycle.web, setup: lifecycle.setup, clients: lifecycle.clients)
+        }.defaultSize(width: 780, height: 740).windowResizability(.contentMinSize)
     }
 }
 
@@ -411,26 +424,58 @@ struct Dashboard: View {
     @ObservedObject var model: Service
     @ObservedObject var web: Service
     @ObservedObject var setup: Setup
+    @ObservedObject var clients: Clients
     @State private var plan: Plan?
     @State private var ready = false
-
-    private var busy: Bool { setup.busy || model.installer != nil || web.installer != nil }
+    private var busy: Bool { clients.busy || setup.busy || model.installer != nil || web.installer != nil }
+    private var chosen: Chat { clients.choice }
+    private var missingModel: Bool { !model.installed && model.live == nil }
     private var budget: Int {
-        (model.installed || model.live != nil ? 0 : 2) + (web.installed || web.live != nil ? 0 : 10)
+        (missingModel ? 2 : 0) + (web.installed || web.live != nil ? 0 : 10)
     }
     private var online: Bool { model.live != nil && web.live != nil }
     private var subtitle: String {
         if !ready { return "Checking this Mac…" }
+        if clients.busy { return clients.operation }
         if setup.busy { return setup.detail }
         if busy { return "Installing \(model.installer != nil ? model.title : web.title)…" }
-        if online { return "Both services online" }
-        if budget > 0 { return "Complete setup  ·  Allow ~\(budget) GB" }
-        return "Local AI  ·  \([model.live, web.live].compactMap { $0 }.count) of 2 online"
+        if chosen == .web && !online && budget > 0 { return "Complete setup  ·  Allow ~\(budget) GB" }
+        return (model.live != nil ? "Ollama online" : "Ollama offline") + "  ·  " + chosen.title
+    }
+    private var actionLabel: String {
+        if chosen == .web { return online ? "Open chat" : (budget > 0 ? "Set up both" : "Start services") }
+        if missingModel { return "Install Ollama" }
+        if chosen == .custom || chosen == .engine {
+            if model.live == nil { return "Start Ollama" }
+            return chosen == .custom && Chat.localURL(clients.custom) != nil ? "Open chat" : "View models"
+        }
+        if chosen == .libre && clients.libre == "starting" { return "Starting…" }
+        if chosen == .libre && clients.libre == "partial" { return "Check log" }
+        if clients.active(chosen) { return "Open chat" }
+        return clients.installed(chosen) ? "Start services" : "Install chat"
+    }
+    private func primaryAction() {
+        if chosen == .web {
+            if online { NSWorkspace.shared.open(URL(string: web.address)!) }
+            else if budget > 0 { plan = Plan(id: "both", title: "Set up both services", budget: budget) }
+            else { setup.begin(model, web, install: false) }
+        } else if missingModel {
+            plan = Plan(id: "ollama", title: "Install Ollama", budget: 2)
+        } else if chosen == .custom || chosen == .engine {
+            if model.live == nil { model.run("start") }
+            else if chosen == .custom, let url = Chat.localURL(clients.custom) { NSWorkspace.shared.open(url) }
+            else { NSWorkspace.shared.open(URL(string: model.address + "/api/tags")!) }
+        } else if clients.active(chosen) { clients.open(chosen) }
+        else if clients.installed(chosen) { clients.perform(chosen, "start", model: model) }
+        else { plan = Plan(id: chosen.id, title: "Install " + chosen.title, budget: chosen.budget) }
     }
     private var stopServices: some View {
         Button {
-            Service.stopAll(model: model, web: web)
-            setup.detail = ""
+            Task {
+                await clients.stopAll()
+                Service.stopAll(model: model, web: web)
+                setup.detail = ""
+            }
         } label: {
             Label("Stop services", systemImage: "stop.fill")
                 .font(.headline).foregroundStyle(.white)
@@ -453,25 +498,18 @@ struct Dashboard: View {
                 Text(subtitle).font(.callout).foregroundStyle(.white.opacity(0.9))
             }.foregroundStyle(.white)
             Spacer()
-            if web.canStop || model.canStop {
+            if web.canStop || model.canStop || clients.hasManaged {
                 stopServices
             }
             if busy || !ready {
                 ProgressView().controlSize(.small).colorScheme(.dark)
             } else {
-                Button {
-                    if online {
-                        NSWorkspace.shared.open(URL(string: web.address)!)
-                    } else if budget > 0 {
-                        plan = Plan(id: "both", title: "Set up both services", budget: budget)
-                    } else { setup.begin(model, web, install: false) }
-                } label: {
-                    Label(online ? "Open chat" : (budget > 0 ? "Set up both" : "Start services"),
-                          systemImage: online ? "arrow.up.right" : (budget > 0 ? "arrow.down.circle" : "play.fill"))
+                Button(action: primaryAction) {
+                    Label(actionLabel, systemImage: actionLabel.hasPrefix("Install") || actionLabel.hasPrefix("Set") ? "arrow.down.circle" : "arrow.up.right")
                         .font(.headline).padding(.horizontal, 14).padding(.vertical, 9)
                         .foregroundStyle(Color(red: 0.10, green: 0.17, blue: 0.36))
                         .background(.white, in: Capsule())
-                }.buttonStyle(.plain).disabled(model.stopping || web.stopping)
+                }.buttonStyle(.plain).disabled(model.stopping || web.stopping || (chosen == .libre && ["starting", "partial", "external"].contains(clients.libre)))
             }
         }
         .padding(22)
@@ -480,13 +518,19 @@ struct Dashboard: View {
             startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 20))
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 14) {
             banner
             if !setup.busy && !setup.detail.isEmpty && !online {
                 Label(setup.detail, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
             Card(service: model, busy: busy || !ready, plan: $plan)
-            Card(service: web, busy: busy || !ready, plan: $plan)
+            InterfacePicker(clients: clients, web: web, busy: busy || !ready)
+            if chosen == .web {
+                Card(service: web, busy: busy || !ready, plan: $plan)
+            } else {
+                ClientCard(clients: clients, model: model, busy: busy || !ready, plan: $plan)
+            }
             HStack {
                 Label(busy ? "Keep OllaPilot open during setup." : "Quitting stops services started here.",
                       systemImage: "info.circle").foregroundStyle(.secondary)
@@ -496,20 +540,33 @@ struct Dashboard: View {
                 }
             }.font(.callout).padding(.horizontal, 4)
         }
-        .padding(20).frame(width: 700)
+          .padding(20)
+        }
+        .frame(minWidth: 740, minHeight: 530)
         .background(LinearGradient(colors: [Color.indigo.opacity(0.09), Color.teal.opacity(0.055)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing))
         .interactiveDismissDisabled(busy)
         .task {
             await model.refresh()
             await web.refresh()
+            for chat in Chat.allCases where chat.desktop { await clients.scan(chat) }
             ready = true
+            while !Task.isCancelled {
+                if chosen != .web { await web.refresh() }
+                await clients.refresh()
+                do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { break }
+            }
+        }
+        .task(id: chosen) {
+            if chosen == .libre || chosen.desktop { await clients.scan(chosen) }
         }
         .sheet(item: $plan) { selected in
             InstallSheet(setup: setup, plan: selected) {
                 guard !busy else { return }
                 if selected.id == "both" { setup.begin(model, web, install: true) }
-                else { (selected.id == "ollama" ? model : web).run("install") }
+                else if let chat = Chat(rawValue: selected.id), chat.desktop || chat == .libre {
+                    clients.perform(chat, "install", model: model)
+                } else { (selected.id == "ollama" ? model : web).run("install") }
             }
         }
     }

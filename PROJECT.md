@@ -2,7 +2,7 @@
 
 ## Current state
 
-OllaPilot 0.3 is a development build. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
+OllaPilot 0.4 is a development build. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
 
 ## Decisions
 
@@ -19,7 +19,7 @@ From the repository root run these commands.
 ```sh
 bash -n Install.command
 bash -n service.sh
-python3 tests/test_services.py
+python3 -m unittest discover -s tests
 ```
 
 On an Apple Silicon Mac run these additional checks.
@@ -57,4 +57,8 @@ The dashboard's Stop services control appears for one or both running child proc
 
 On a live Mac, verify the header with neither, either or both services managed, a mixed external and managed pair, external services only, and a second click during shutdown. Check the header at the default window width and confirm the managed processes return to Stopped.
 
-Next version: plan a choice of interfaces for Ollama. Open WebUI remains the sole managed interface in 0.3.
+## Version 0.4 · Interface selection
+
+ChatInterfaces.swift holds the eight choices, native desktop lifecycle, selection and local URL validation. The main dashboard routes only fixed client identifiers to the bundled helpers. desktop.sh restricts Homebrew to four casks. Never force quit or claim an existing application. libre.sh manages a dedicated local Compose project with ownership labels. Use the existing backup and logging rules. Third-party clients are downloaded separately. Check upstream terms before redistribution.
+
+Run shell syntax checks on desktop.sh and libre.sh too. Tests simulate Homebrew, macOS verification and Docker. The Mac workflow also runs Swift URL, selection and process tests. Before promoting to a stable release verify first launches, provider configuration, saved choices, stop-all with mixed ownership, Docker to Ollama connectivity and layouts in light and dark mode. Preserve the manual provider step until supported upstream configuration methods are verified.

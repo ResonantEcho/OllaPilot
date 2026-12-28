@@ -12,6 +12,16 @@ struct StopServicesTests {
             try task.run()
             return task
         }
+        precondition(Chat.allCases.count == 8)
+        precondition(Set(Chat.allCases.map { $0.id }).count == 8)
+        precondition(Chat.allCases.filter { $0.desktop }.count == 4)
+        for url in ["http://localhost:8080", "http://127.0.0.1:3000/chat", "https://[::1]:4000/"] {
+            precondition(Chat.localURL(url) != nil)
+        }
+        for url in ["file:///tmp/a", "https://localhost.example.org", "http://user@localhost", "http://localhost:99999",
+                    "https://example.org", "http://localhost/?token=abc", "javascript:alert(1)"] {
+            precondition(Chat.localURL(url) == nil)
+        }
         let external = try sleeper()
         defer { if external.isRunning { external.terminate() } }
         for mask in 0...3 {

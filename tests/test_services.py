@@ -30,7 +30,7 @@ class Services(unittest.TestCase):
         self.assertEqual(p.returncode==0,ok,p.stderr+p.stdout)
         return p.stdout.strip()
     def check_build(self, ok):
-        for name in ('OllaPilot.png','Install.command','service.sh','Info.plist','OllaPilot.swift'):
+        for name in ('OllaPilot.png','Install.command','service.sh','Info.plist','OllaPilot.swift','ChatInterfaces.swift','desktop.sh','libre.sh'):
             (self.home/name).write_bytes((source/name).read_bytes())
         env = dict(self.env,PATH=str(self.home/'bin')+':/usr/bin:/bin')
         p=subprocess.run(['bash',self.home/'Install.command','--check'],env=env,capture_output=True,text=True)
@@ -178,7 +178,7 @@ class Services(unittest.TestCase):
         import plistlib, struct
         info = plistlib.loads((source/'Info.plist').read_bytes())
         self.assertEqual(info['CFBundleIconFile'], 'OllaPilot.icns')
-        self.assertEqual(info['CFBundleShortVersionString'], '0.3.0')
+        self.assertEqual(info['CFBundleShortVersionString'], '0.4.0')
         with (source/'OllaPilot.png').open('rb') as f:
             header = f.read(24)
         self.assertEqual(header[:8], bytes.fromhex('89504e470d0a1a0a'))

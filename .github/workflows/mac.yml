@@ -23,12 +23,14 @@ jobs:
         run: |
           bash -n Install.command
           bash -n service.sh
+          bash -n desktop.sh
+          bash -n libre.sh
           plutil -lint Info.plist
           sed -n '/^on run argv$/,/^end run$/p' service.sh > "$RUNNER_TEMP/authorize.applescript"
           test -s "$RUNNER_TEMP/authorize.applescript"
           osacompile -o "$RUNNER_TEMP/authorize.scpt" "$RUNNER_TEMP/authorize.applescript"
-          env -u OLLAPILOT_BUILD_DMG python3 tests/test_services.py
-          xcrun swiftc -swift-version 5 -parse-as-library -D STOP_TESTS OllaPilot.swift tests/StopServices.swift -o "$RUNNER_TEMP/test-stop"
+          env -u OLLAPILOT_BUILD_DMG python3 -m unittest discover -s tests
+          xcrun swiftc -swift-version 5 -parse-as-library -D STOP_TESTS OllaPilot.swift ChatInterfaces.swift tests/StopServices.swift -o "$RUNNER_TEMP/test-stop"
           "$RUNNER_TEMP/test-stop"
           bash Install.command --verify-build
       - name: Save macOS test disk image

@@ -1,14 +1,31 @@
-# OllaPilot 0.3
+# OllaPilot 0.4
 
 <img src="OllaPilot.png" width="112" alt="OllaPilot icon">
 
-**Stop services** appears in the header while this app manages a running process. It requests shutdown of Open WebUI first, then Ollama. Externally launched services keep running. You can still stop either service individually.
+## Choose a chat interface
 
-Source preview for Apple Silicon Macs running macOS 14 or newer. The SwiftUI dashboard uses a small Bash helper. No Docker, Rust toolchain or web server is needed for the dashboard. Inspired by https://github.com/andrewpayne68/ollama-openwebui-macos26. Independently implemented.
+Select a tile below the Ollama server. The selection persists on this Mac. Switching tiles leaves other clients running. Use **Install** to review prerequisites and approve a background install. Select **Start** to open an installed client. If Ollama is installed but offline, starting a desktop client or LibreChat starts Ollama first.
+
+| Choice | How it runs | First use |
+| --- | --- | --- |
+| Open WebUI | Private Python environment, browser | Set up both, then create the first administrator account |
+| AnythingLLM | Mac app via Homebrew | Choose Ollama as the workspace model provider |
+| Chatbox | Mac app via Homebrew | Choose Ollama and a local model |
+| Cherry Studio | Mac app via Homebrew | Enable the Ollama provider |
+| LobeHub | Mac app via Homebrew | Select Ollama in provider settings |
+| LibreChat | Local Docker Compose and MongoDB | Start Docker first, install, start and register at 127.0.0.1:3080 |
+| Custom URL | Local browser shortcut | Save an existing HTTP(S) localhost address without credentials or query parameters |
+| Ollama only | No interface installation | Use the API with your own tools |
+
+The desktop clients use their own onboarding, model selection, data and privacy settings. Use the copy button for the Ollama base URL. OllaPilot does not change provider preferences or share chats. Models are shared when clients use the same Ollama server. Desktop apps can offer external services. Check which provider is active before sending sensitive data.
+
+**Stop services** requests a normal quit from desktop clients launched here, stops managed LibreChat containers and requests termination of Open WebUI and Ollama. Apps can decline a quit request or prompt to save. Existing external apps are detected in the system and user Applications folders. Custom links never grant process control. You can still stop either service individually.
+
+Source preview for Apple Silicon Macs running macOS 14 or newer. The SwiftUI dashboard uses a small Bash helper. The dashboard needs no Docker or Rust toolchain. Docker is optional for LibreChat. Inspired by https://github.com/andrewpayne68/ollama-openwebui-macos26. Independently implemented.
 
 ## Install the test build
 
-Open [macOS builds](https://github.com/ResonantEcho/OllaPilot/actions/workflows/mac.yml) while signed in and choose a successful main build from version 0.3 onward. Download the OllaPilot-macOS-arm64 artifact. Extract the ZIP, open the DMG, and drag OllaPilot into Applications. Quit any older instance first. The app is ad hoc signed and has no Apple notarization.
+Open [macOS builds](https://github.com/ResonantEcho/OllaPilot/actions/workflows/mac.yml) while signed in and choose a successful main build from version 0.4 onward. Download the OllaPilot-macOS-arm64 artifact. Extract the ZIP, open the DMG, and drag OllaPilot into Applications. Quit any older instance first. The app is ad hoc signed and has no Apple notarization.
 
 Choose **Set up both** to review dependencies and available storage. **Install and start** checks both services before changing packages, installs only missing components, waits for Ollama, then starts Open WebUI. If needed, choose **Install Homebrew**. OllaPilot downloads the official package in the background and rechecks dependencies. macOS handles administrator approval. The dashboard also supports individual installs. No models are downloaded by OllaPilot.
 
@@ -29,6 +46,12 @@ Leave Gatekeeper enabled. Verify the source before installing. If macOS warns ab
 3. Select **Install** beside a service to review its requirements, storage budget and available home volume space. Use **Install Homebrew** if prompted. Open WebUI can use an existing uv without Homebrew. Confirm installation only after reviewing the plan.
 4. Install Ollama, then click Start. Wait for Online. Install Open WebUI, start it and wait for its API. First launch can require downloads. Show log opens the per-service file. Open WebUI opens your browser. Create the initial administrator account immediately, then download a model from the admin model settings.
 
+## Optional interfaces
+
+Desktop casks come from Homebrew and remain separate applications. AnythingLLM uses a vendor download without a pinned cask checksum. The helper keeps quarantine enabled and checks Gatekeeper. System approval or first-run setup can still be necessary. Existing installations are never intentionally replaced. Prefer publisher-provided updaters for desktop clients. Allow roughly 2 GB per desktop app or 8 GB for LibreChat as preliminary estimates, excluding Docker, downloaded models and data.
+
+LibreChat support is experimental. Use a running local Docker engine with Compose v2 and a Unix socket. OllaPilot pulls the upstream development image and MongoDB, pins the downloaded digests and uses private credentials and Docker volumes. Its chat-only setup omits search and document ingestion. Docker must reach Ollama at host.docker.internal:11434. A running chat page does not guarantee inference. OllaPilot does not expose Ollama to the LAN or broaden allowed origins. Keep the LibreChat support folder and Docker volumes together when backing up. Stopping does not remove volumes. The latest stable release label may differ from the installed development image.
+
 ## Storage estimates
 
 Allow roughly 2 GB for the Ollama server and 10 GB for Open WebUI with Python and dependencies. These are planning allowances, not measured package sizes or minimum requirements. Versions, shared packages, caches and temporary files affect usage. Budget separately for Apple developer tools, Homebrew itself, models and user data. Low space triggers a warning. Missing requirements block installation until resolved.
@@ -43,4 +66,4 @@ Allow roughly 2 GB for the Ollama server and 10 GB for Open WebUI with Python an
 
 ## Verification
 
-Run `python3 tests/test_services.py` for isolated command tests. The GitHub Actions workflow requests a signed bundle check on macOS. Run `bash Install.command --verify-build` on an Apple Silicon Mac to verify without installing. See [PROJECT.md](PROJECT.md) for the engineering handoff. It does not install packages. Before release test a clean Mac, a busy port, first login, model listing, stop and restart with retained chat history, external process survival, offline checks and quit. Check the latest workflow for native compilation. Live service testing is separate.
+Run `python3 -m unittest discover -s tests` for isolated command tests. The GitHub Actions workflow requests a signed bundle check on macOS. Run `bash Install.command --verify-build` on an Apple Silicon Mac to verify without installing. See [PROJECT.md](PROJECT.md) for the engineering handoff. It does not install packages. Before release test a clean Mac, a busy port, first login, model listing, stop and restart with retained chat history, external process survival, offline checks and quit. Check the latest workflow for native compilation. Live service testing is separate.
