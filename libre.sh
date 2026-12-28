@@ -2,6 +2,14 @@
 # LibreChat runs independently of the dashboard. Keep private settings out of logs.
 set -eu
 umask 077
+# Full pre-creates a private checkpoint file. Progress is optional and never part of command output.
+progress_path=${OLLAPILOT_PROGRESS:-}
+unset OLLAPILOT_PROGRESS
+checkpoint() {
+    if [[ "$progress_path" = /* && -f "$progress_path" && -O "$progress_path" && ! -L "$progress_path" ]]; then
+        printf '%s|%s|%s\n' "$1" "$2" "$3" 2>/dev/null > "$progress_path" || :
+    fi
+}
 export PATH="/opt/homebrew/bin:/usr/local/bin:/Applications/Docker.app/Contents/Resources/bin:/usr/bin:/bin:/usr/sbin:/sbin:$HOME/.docker/bin"
 dir="$HOME/Library/Application Support/OllaPilot/LibreChat"
 api=registry.librechat.ai/librechat-ai/librechat-dev:latest
@@ -58,9 +66,13 @@ pull() {
     echo "$digest"
 }
 setup() {
+    checkpoint 1 4 "Checking Docker and local ports"
     check || exit 1
+    checkpoint 2 4 "Downloading the LibreChat image"
     app_image=$(pull "$api")
+    checkpoint 3 4 "Downloading the MongoDB image"
     mongo_image=$(pull "$db")
+    checkpoint 4 4 "Configuring and validating LibreChat"
     if [ ! -d "$dir" ]; then
         mkdir -p "$(dirname "$dir")"
         mkdir "$dir"

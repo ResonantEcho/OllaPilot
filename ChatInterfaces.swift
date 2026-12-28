@@ -76,6 +76,7 @@ final class Clients: ObservableObject {
     @Published private(set) var libre = "absent"
     @Published var libreVersion = ""
     @Published var operation = ""
+    @Published var installing = false
     @Published var notices: [Chat: String] = [:]
     @Published var latest: [Chat: String] = [:]
     private var checking = false
@@ -170,8 +171,9 @@ final class Clients: ObservableObject {
         operation = ["install":"Installing", "stop":"Stopping", "check":"Checking"][action] ?? "Starting"
         operation += " " + chat.title + "…"
         notices[chat] = nil
+        installing = action == "install"
         Task {
-            defer { operation = "" }
+            defer { operation = ""; installing = false }
             do {
                 if action == "check" {
                     let value = await capture(chat.id, "latest") ?? ""

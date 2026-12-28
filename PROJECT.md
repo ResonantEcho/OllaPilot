@@ -2,7 +2,7 @@
 
 ## Current state
 
-OllaPilot 0.6.0 has Lite and Full development builds. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
+OllaPilot 0.6.1 has Lite and Full development builds. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
 
 ## Decisions
 
@@ -74,3 +74,9 @@ The Swift test harness checks table integrity, term lookup, filters and download
 One shared SwiftUI dashboard. Lite is the default. Only Full compiles Full.swift, Health.swift and Manager.swift with FULL. Both editions lock dashboard.lock in the shared Application Support directory for process lifetime to avoid concurrent installs. Older versions do not honor this lock. Full sets OLLAMA_MODELS for its managed server only. No migrations. Model mutations require a running managed process. Keep release checks opt-in and installation manual until authenticated updates are available.
 
 Run the verification command again with OLLAPILOT_EDITION=Full. CI runs both Swift harnesses and checks two arm64 DMGs. Manual main workflow input draft_release prepares a draft with SHA256SUMS. Never publish without testing. Local Linux validation passed 31 isolated tests and four shell syntax checks. Check Actions for native compilation. Live Mac checks pending for both editions, concurrent launch, server ownership, menu shortcuts, disk disconnect, pull cancellation, unload, delete confirmation, diagnostic privacy and offline behavior.
+
+## Version 0.6.1 · Full dashboard
+
+Full keeps the banner and active install progress above the scroll area. Four collapsed sections remember their state in Full preferences. Poll services at dashboard level while collapsed. Lite retains card polling. InstallStage uses one owner-only file in Application Support under the existing process lock. Helpers write a current step, total and short label. No log scraping or elapsed-time estimates. Nested combined installs report only the missing packages. The active step remains indeterminate until the helper advances. Model downloads keep their separate per-layer meter.
+
+Check the Swift stage parser in the Full harness and the helper tests on every build. Verify on a live Mac with a slow connection, cancellation of Homebrew authorization, a failed install, a second run with one component missing, resizing and relaunch with sections closed.

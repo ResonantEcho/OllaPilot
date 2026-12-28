@@ -1,6 +1,14 @@
 #!/bin/bash
 # Fixed Homebrew cask allowlist. Never accept a URL, executable or arbitrary cask.
 set -euo pipefail
+# Full pre-creates a private checkpoint file. Progress is optional and never part of command output.
+progress_path=${OLLAPILOT_PROGRESS:-}
+unset OLLAPILOT_PROGRESS
+checkpoint() {
+    if [[ "$progress_path" = /* && -f "$progress_path" && -O "$progress_path" && ! -L "$progress_path" ]]; then
+        printf '%s|%s|%s\n' "$1" "$2" "$3" 2>/dev/null > "$progress_path" || :
+    fi
+}
 export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 export HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_INSTALL_UPGRADE=1
 unset HOMEBREW_CASK_OPTS
@@ -70,9 +78,12 @@ case "${2:-}" in
         ;;
     preflight) preflight || exit 0 ;;
     install)
+        checkpoint 1 3 "Checking Homebrew and destination"
         preflight >&2 || exit 1
         mkdir -p "$destination"
+        checkpoint 2 3 "Installing $name with Homebrew"
         "$brew" install --quiet --cask --appdir="$destination" "homebrew/cask/$cask" </dev/null
+        checkpoint 3 3 "Verifying $name with macOS"
         app="$destination/$bundle"
         if [ ! -f "$app/Contents/Info.plist" ]; then
             echo "Required: Unable to verify $app after installation." >&2

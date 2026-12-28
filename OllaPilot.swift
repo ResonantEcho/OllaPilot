@@ -3,8 +3,10 @@ import AppKit
 
 #if FULL
 let editionTitle = "OllaPilot Full"
+let dashboardHeight: CGFloat = 565
 #else
 let editionTitle = "OllaPilot Lite"
+let dashboardHeight: CGFloat = 740
 #endif
 
 let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/OllaPilot")
@@ -19,6 +21,9 @@ func command(_ id: String, _ action: String) -> Process {
     let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/" + script + ".sh")
     p.arguments = [helper.path] + (id == "libre" ? [action] : [id, action])
     p.standardInput = FileHandle.nullDevice
+#if FULL
+    if action == "install" || action == "setup" { InstallStage.prepare(p) }
+#endif
     return p
 }
 
@@ -177,6 +182,7 @@ final class Service: ObservableObject {
 final class Setup: ObservableObject {
     @Published var busy = false
     @Published var detail = ""
+    @Published var installing = false
     let log = root.appendingPathComponent("setup.log")
 
     func begin(_ model: Service, _ web: Service, install: Bool) {
@@ -185,6 +191,8 @@ final class Setup: ObservableObject {
         Task {
             defer { busy = false }
             if install {
+                installing = true
+                defer { installing = false }
                 detail = "Installing missing components…"
                 do {
                     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
@@ -245,6 +253,9 @@ struct InstallSheet: View {
     private func installBrew() {
         guard !setup.busy else { return }
         setup.busy = true
+#if FULL
+        InstallStage.clear()
+#endif
         setup.detail = "Installing Homebrew…"
         brewError = false
         Task {
@@ -266,9 +277,20 @@ struct InstallSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if setup.busy {
+#if FULL
+                VStack(alignment: .leading, spacing: 12) {
+                    InstallMeter(fallback: "Preparing Homebrew…")
+                    Text("Approve the macOS prompt if asked.").foregroundStyle(.secondary)
+                }.frame(height: 170)
+#else
                 ProgressView("Installing Homebrew… Approve the macOS prompt if asked.").frame(height: 170)
+#endif
             } else if inspecting {
+#if FULL
+                ProgressView("Checking dependencies and storage…").progressViewStyle(.linear).frame(height: 170)
+#else
                 ProgressView("Checking dependencies and storage…").frame(height: 170)
+#endif
             } else {
                 ScrollView {
                     Text(report).lineSpacing(4).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
@@ -385,12 +407,14 @@ struct Card: View {
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(.primary.opacity(0.08)))
         .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
+#if !FULL
         .task {
             while !Task.isCancelled {
                 await service.refresh()
                 do { try await Task.sleep(nanoseconds: 4_000_000_000) } catch { break }
             }
         }
+#endif
     }
 }
 @MainActor
@@ -446,7 +470,7 @@ struct OllaPilot: App {
     var body: some Scene {
         Window("OllaPilot", id: "dashboard") {
             Dashboard(model: lifecycle.model, web: lifecycle.web, setup: lifecycle.setup, clients: lifecycle.clients)
-        }.defaultSize(width: 780, height: 740).windowResizability(.contentMinSize)
+        }.defaultSize(width: 780, height: dashboardHeight).windowResizability(.contentMinSize)
 #if FULL
         MenuBarExtra("OllaPilot Full", systemImage: "paperplane.fill") {
             PilotMenu(model: lifecycle.model, web: lifecycle.web, clients: lifecycle.clients, setup: lifecycle.setup)
@@ -552,7 +576,11 @@ struct Dashboard: View {
                 stopServices
             }
             if busy || !ready {
+#if FULL
+                if !ready { ProgressView().controlSize(.small).colorScheme(.dark) }
+#else
                 ProgressView().controlSize(.small).colorScheme(.dark)
+#endif
             } else {
                 Button(action: primaryAction) {
                     Label(actionLabel, systemImage: actionLabel.hasPrefix("Install") || actionLabel.hasPrefix("Set") ? "arrow.down.circle" : "arrow.up.right")
@@ -567,14 +595,88 @@ struct Dashboard: View {
             Color(red: 0.22, green: 0.28, blue: 0.61), Color(red: 0.04, green: 0.40, blue: 0.48)],
             startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 20))
     }
+#if FULL
+    @AppStorage("serverOpen") private var serverOpen = false
+    @AppStorage("chatOpen") private var chatOpen = false
+    private var chatSummary: String {
+        switch chosen {
+        case .engine: return chosen.title
+        case .custom: return chosen.title + (Chat.localURL(clients.custom) == nil ? " · Set address" : " · Saved")
+        case .web: return chosen.title + " · " + web.status
+        default: return chosen.title + " · " + clients.status(chosen)
+        }
+    }
+    private var sections: some View {
+        VStack(spacing: 12) {
+            if !setup.busy && !setup.detail.isEmpty && !online {
+                Label(setup.detail, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            }
+            DashboardSection(title: "Ollama", symbol: "cpu", summary: ready ? model.status : "Checking…",
+                             color: .indigo, expanded: $serverOpen) {
+                Card(service: model, busy: busy || !ready, plan: $plan)
+            }
+            DashboardSection(title: "Chat", symbol: chosen.symbol, summary: ready ? chatSummary : "Checking…",
+                             color: .teal, expanded: $chatOpen) {
+                VStack(spacing: 12) {
+                    InterfacePicker(clients: clients, web: web, busy: busy || !ready)
+                    if chosen == .web {
+                        Card(service: web, busy: busy || !ready, plan: $plan)
+                    } else {
+                        ClientCard(clients: clients, model: model, busy: busy || !ready, plan: $plan)
+                    }
+                }
+            }
+            FullTools(model: model, web: web, clients: clients, primary: primaryAction,
+                      actionLabel: actionLabel, busy: busy || !ready, panel: $panel)
+            HStack {
+                Text(busy ? "Keep OllaPilot open until setup finishes." : "Quitting stops services started here.")
+                Spacer()
+                if FileManager.default.fileExists(atPath: setup.log.path) {
+                    Button("Setup log") { NSWorkspace.shared.open(setup.log) }.buttonStyle(.link)
+                }
+            }.font(.callout).foregroundStyle(.secondary)
+        }.padding(.horizontal, 20).padding(.bottom, 16)
+    }
+    private var fullDashboard: some View {
+        VStack(spacing: 12) {
+            banner.padding(.horizontal, 20).padding(.top, 20)
+            if setup.installing || clients.installing || model.installer != nil || web.installer != nil {
+                InstallMeter(fallback: subtitle).padding(.horizontal, 26)
+            } else if busy {
+                ProgressView().progressViewStyle(.linear).padding(.horizontal, 26)
+            }
+            ScrollView { sections }
+        }
+        .onChange(of: model.message) { _, message in
+            if !message.isEmpty { serverOpen = true }
+        }
+        .onChange(of: web.message) { _, message in
+            if !message.isEmpty && chosen == .web { chatOpen = true }
+        }
+        .onChange(of: clients.notices[chosen]) { _, notice in
+            if notice != nil { chatOpen = true }
+        }
+        .onChange(of: clients.installing) { _, active in
+            if !active { chatOpen = true }
+        }
+        .task(id: ready) {
+            guard ready else { return }
+            while !Task.isCancelled {
+                await model.refresh()
+                await web.refresh()
+                do { try await Task.sleep(nanoseconds: 4_000_000_000) } catch { break }
+            }
+        }
+    }
+#endif
     var body: some View {
+        Group {
+#if FULL
+            fullDashboard
+#else
         ScrollView {
           VStack(alignment: .leading, spacing: 14) {
             banner
-#if FULL
-            FullTools(model: model, web: web, clients: clients, busy: busy || !ready,
-                      primary: primaryAction, actionLabel: actionLabel, panel: $panel)
-#endif
             GuideButtons()
             if !setup.busy && !setup.detail.isEmpty && !online {
                 Label(setup.detail, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
@@ -597,6 +699,8 @@ struct Dashboard: View {
         }
           .padding(20)
         }
+#endif
+        }
         .frame(minWidth: 740, minHeight: 530)
         .background(LinearGradient(colors: [Color.indigo.opacity(0.09), Color.teal.opacity(0.055)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -607,7 +711,9 @@ struct Dashboard: View {
             for chat in Chat.allCases where chat.desktop { await clients.scan(chat) }
             ready = true
             while !Task.isCancelled {
+#if !FULL
                 if chosen != .web { await web.refresh() }
+#endif
                 await clients.refresh()
                 do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { break }
             }
@@ -630,6 +736,9 @@ struct Dashboard: View {
         .sheet(item: $plan) { selected in
             InstallSheet(setup: setup, plan: selected) {
                 guard !busy else { return }
+#if FULL
+                InstallStage.clear()
+#endif
                 if selected.id == "both" { setup.begin(model, web, install: true) }
                 else if let chat = Chat(rawValue: selected.id), chat.desktop || chat == .libre {
                     clients.perform(chat, "install", model: model)

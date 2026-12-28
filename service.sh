@@ -1,6 +1,14 @@
 #!/bin/bash
 set -eu
 umask 077
+# Full pre-creates a private checkpoint file. Progress is optional and never part of command output.
+progress_path=${OLLAPILOT_PROGRESS:-}
+unset OLLAPILOT_PROGRESS
+checkpoint() {
+    if [[ "$progress_path" = /* && -f "$progress_path" && -O "$progress_path" && ! -L "$progress_path" ]]; then
+        printf '%s|%s|%s\n' "$1" "$2" "$3" 2>/dev/null > "$progress_path" || :
+    fi
+}
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export PATH="$PATH:$HOME/.local/bin"
 export HOMEBREW_NO_ANALYTICS=1
@@ -15,6 +23,7 @@ install_homebrew() (
         "$brew" --version >/dev/null
         return
     fi
+    checkpoint 1 5 "Finding the latest Homebrew installer"
     work=$(mktemp -d "${TMPDIR:-/tmp}/ollapilot.XXXXXXXX")
     trap 'rm -rf "$work"' EXIT
     download() {
@@ -27,7 +36,9 @@ install_homebrew() (
             digest=$(plutil -extract "assets.$i.digest" raw -o - "$work/release.json")
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
             pkg="$work/Homebrew.pkg"
+            checkpoint 2 5 "Downloading Homebrew"
             download "$url" "$pkg"
+            checkpoint 3 5 "Verifying Homebrew package and signature"
             actual=$(shasum -a 256 "$pkg")
             [ "${actual%% *}" = "${digest#sha256:}" ] || exit 1
             pkgutil --check-signature "$pkg" >/dev/null
@@ -46,12 +57,14 @@ actual=$(/usr/bin/shasum -a 256 "$dir/Homebrew.pkg")
 /usr/sbin/installer -pkg "$dir/Homebrew.pkg" -target /
 PRIVILEGED
 )
+            checkpoint 4 5 "Installing Homebrew · Approve the macOS prompt if asked"
             osascript - "$script" "$pkg" "${digest#sha256:}" <<'APPLESCRIPT' >/dev/null
 on run argv
     set cmd to "/bin/sh -c " & quoted form of (item 1 of argv) & " sh " & quoted form of (item 2 of argv) & " " & quoted form of (item 3 of argv)
     do shell script cmd with administrator privileges
 end run
 APPLESCRIPT
+            checkpoint 5 5 "Checking Homebrew"
             "$brew" --version >/dev/null
             echo "Homebrew installed."
             exit 0
@@ -163,7 +176,11 @@ setup_pair() {
     if [ "$failed" -ne 0 ]; then return 1; fi
     # Each installer rechecks its service to catch changes since the combined plan.
     if [ "${#pending[@]}" -gt 0 ]; then
+        local step=0
         for id in "${pending[@]}"; do
+            select_service "$id"
+            step=$((step + 1))
+            checkpoint "$step" "${#pending[@]}" "Installing $label"
             /bin/bash "$0" "$id" install || { echo "Required: $id installation failed. Check the setup log and retry."; return 1; }
         done
     fi
@@ -185,11 +202,17 @@ case "$2" in
         mkdir -p "$root/data"
         cd "$root"
         if [ "$1" = ollama ]; then
+            checkpoint 1 2 "Installing Ollama with Homebrew"
             "$brew" install ollama
+            checkpoint 2 2 "Checking the Ollama executable"
         else
+            checkpoint 1 4 "Preparing the uv package manager"
             if ! command -v uv >/dev/null; then "$brew" install uv; fi
+            checkpoint 2 4 "Preparing Python 3.12"
             if [ ! -x env/bin/python ]; then uv venv --python 3.12 env; fi
+            checkpoint 3 4 "Installing Open WebUI and dependencies"
             uv pip install --python env/bin/python open-webui
+            checkpoint 4 4 "Checking the Open WebUI installation"
             web_version >/dev/null
         fi
         test -x "$binary"

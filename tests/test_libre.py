@@ -55,6 +55,16 @@ esac
         self.assertIn('Required:',self.call('preflight'))
         self.call('install',False)
 
+    def test_install_checkpoints(self):
+        progress = self.home/'progress'
+        progress.touch()
+        self.env.update(OLLAPILOT_PROGRESS=str(progress), FAIL='1')
+        self.call('install',False)
+        self.assertEqual(progress.read_text().strip(), '2|4|Downloading the LibreChat image')
+        self.env['FAIL']='0'
+        self.call('install')
+        self.assertEqual(progress.read_text().strip(), '4|4|Configuring and validating LibreChat')
+
     def test_install(self):
         self.call('install')
         cfg=(self.dir/'compose.yaml').read_text()

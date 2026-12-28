@@ -62,6 +62,12 @@ echo '{"version":"1.2.3"}' ''')
                 self.call(key,"install",False)
         self.assertEqual(len(self.log.read_text().splitlines()),4)
 
+    def test_install_checkpoint(self):
+        progress = self.home/'progress'
+        progress.touch()
+        self.call('cherry','install',OLLAPILOT_PROGRESS=str(progress))
+        self.assertEqual(progress.read_text().strip(), '3|3|Verifying Cherry Studio with macOS')
+
     def test_missing_brew(self):
         (self.bin / "brew").unlink()
         report=self.call("anything","preflight")

@@ -102,60 +102,147 @@ enum ToolPanel: String, Identifiable {
     var id: String { rawValue }
 }
 
+struct InstallStage: Equatable {
+    let index: Int
+    let total: Int
+    let title: String
+
+    init?(_ line: String) {
+        let parts = line.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "|")
+        guard parts.count == 3, let index = Int(parts[0]), let total = Int(parts[1]),
+              (1...32).contains(total), (1...total).contains(index),
+              (1...100).contains(parts[2].count), !parts[2].contains(where: { $0.isNewline })
+        else { return nil }
+        self.index = index
+        self.total = total
+        title = parts[2]
+    }
+
+    // Only one installation runs at a time. The dashboard holds an exclusive app lock.
+    static let file = root.appendingPathComponent("install.stage")
+    static func clear() { _ = Darwin.unlink(file.path) }
+    static func prepare(_ process: Process) {
+        clear()
+        let fd = Darwin.open(file.path, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { return }
+        Darwin.close(fd)
+        var env = ProcessInfo.processInfo.environment
+        env["OLLAPILOT_PROGRESS"] = file.path
+        process.environment = env
+    }
+}
+
+struct InstallMeter: View {
+    let fallback: String
+    @State private var stage: InstallStage?
+    @State private var start = Date()
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(stage?.title ?? fallback).font(.headline)
+                Spacer()
+                if let stage { Text("Step \(stage.index) of \(stage.total)") }
+                Text(start, style: .timer).monospacedDigit().foregroundStyle(.secondary)
+                    .fixedSize().accessibilityLabel("Elapsed time")
+            }
+            // Each segment represents one real step. The active step has no known duration.
+            HStack(spacing: 4) {
+                ForEach(1..<(1 + (stage?.total ?? 1)), id: \.self) { step in
+                    if step == (stage?.index ?? 1) {
+                        ProgressView().progressViewStyle(.linear).tint(.indigo).frame(maxWidth: .infinity)
+                    } else {
+                        Capsule().fill(step < (stage?.index ?? 1) ? Color.teal : Color.secondary.opacity(0.2))
+                            .frame(height: 5)
+                    }
+                }
+            }.accessibilityHidden(true)
+        }
+        .task {
+            while !Task.isCancelled {
+                if let line = try? String(contentsOf: InstallStage.file, encoding: .utf8),
+                   let value = InstallStage(line), value != stage { stage = value }
+                do { try await Task.sleep(nanoseconds: 350_000_000) } catch { break }
+            }
+        }
+    }
+}
+
+struct DashboardSection<Content: View>: View {
+    let title: String
+    let symbol: String
+    let summary: String
+    let color: Color
+    @Binding var expanded: Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Button { expanded.toggle() } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: symbol).font(.title3).foregroundStyle(color)
+                        .frame(width: 34, height: 34)
+                        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                    Text(title).font(.headline)
+                    Spacer()
+                    Text(summary).foregroundStyle(.secondary).lineLimit(1)
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .foregroundStyle(.secondary).frame(width: 16)
+                }.padding(14).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            if expanded { content().padding(.horizontal, 14).padding(.bottom, 14) }
+        }.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.07)))
+    }
+}
+
 struct FullTools: View {
     @ObservedObject var model: Service
     @ObservedObject var web: Service
     @ObservedObject var clients: Clients
-    let busy: Bool
     let primary: () -> Void
     let actionLabel: String
+    let busy: Bool
     @Binding var panel: ToolPanel?
-    @AppStorage("guideExpanded") var showGuide = true
-    private var ready: Bool {
-        switch clients.choice {
-        case .web: return web.live != nil
-        case .custom: return Chat.localURL(clients.custom) != nil
-        case .engine: return true
-        case .libre: return clients.libre == "online"
-        default: return clients.active(clients.choice)
-        }
-    }
+    @AppStorage("toolsOpen") private var toolsOpen = false
+    @AppStorage("learnOpen") private var learnOpen = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Button { panel = .models } label: { Label("Models", systemImage: "cube") }.buttonStyle(.borderedProminent)
-                Button { panel = .health } label: { Label("Diagnose & repair", systemImage: "waveform.path.ecg") }
-                Button { panel = .settings } label: { Label("Storage & updates", systemImage: "externaldrive") }
-                Spacer()
-                Button(showGuide ? "Hide setup" : "Guided setup") { showGuide.toggle() }.buttonStyle(.link)
-            }
-            if showGuide {
-                Divider()
-                HStack {
-                    Label("\(ProcessInfo.processInfo.physicalMemory / 1073741824) GB memory", systemImage: "memorychip")
+        VStack(spacing: 12) {
+            DashboardSection(title: "Models & tools", symbol: "cube", summary: "Library, diagnostics and storage",
+                             color: .purple, expanded: $toolsOpen) {
+                HStack(spacing: 12) {
+                    Button { panel = .models } label: { Label("Models", systemImage: "cube") }.buttonStyle(.borderedProminent)
+                    Button { panel = .health } label: { Label("Diagnose & repair", systemImage: "waveform.path.ecg") }
+                    Button { panel = .settings } label: { Label("Storage & updates", systemImage: "externaldrive") }
                     Spacer()
-                    Picker("1. Choose chat", selection: $clients.choice) {
+                }.disabled(busy)
+            }
+            DashboardSection(title: "Learn & setup", symbol: "book", summary: "Getting started and AI guides",
+                             color: .blue, expanded: $learnOpen) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Guided setup").font(.headline)
+                    Picker("1. Choose a chat interface", selection: $clients.choice) {
                         ForEach(Chat.allCases) { chat in Text(chat.title).tag(chat) }
-                    }.fixedSize().disabled(busy)
-                }
-                HStack {
-                    if model.live == nil || !ready {
-                        Text("2. Set up Ollama and your chat choice.")
+                    }.disabled(busy)
+                    HStack {
+                        Text("2. Install or start services and approve any dependencies.")
                         Spacer()
-                        if clients.choice == .custom && !ready {
-                            Text("Save the address below.").foregroundStyle(.secondary)
-                        } else { Button(actionLabel, action: primary).disabled(busy || model.stopping || web.stopping) }
-                    } else {
-                        Text("3. Install and test a model, then select it in chat.")
-                        Spacer()
-                        Button("Choose model") { panel = .models }
-                        if clients.choice != .engine { Button("Open chat", action: primary).disabled(busy) }
+                        if clients.choice == .custom && Chat.localURL(clients.custom) == nil {
+                            Text("Save an address under Chat.").foregroundStyle(.secondary)
+                        } else {
+                            Button(actionLabel, action: primary).disabled(busy || model.stopping || web.stopping)
+                        }
                     }
+                    HStack {
+                        Text("3. Install a model, test it, then select it in your chat app.")
+                        Spacer()
+                        Button("Choose model") { panel = .models }.disabled(busy)
+                    }
+                    Divider()
+                    GuideButtons()
                 }
             }
             ReleaseCheck(automatic: true)
         }
-        .padding(14).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
         .sheet(item: $panel) { tool in
             VStack(spacing: 12) {
                 HStack {

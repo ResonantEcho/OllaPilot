@@ -53,6 +53,9 @@ class Services(unittest.TestCase):
         self.assertIn('xcode-select --install',result)
     def test_homebrew_install_checks(self):
         # Run a copy with an isolated tool directory. Never request real authorization.
+        progress = self.home/'progress'
+        progress.touch()
+        self.env['OLLAPILOT_PROGRESS'] = str(progress)
         brew = self.home/'bin/brew'
         self.assertEqual(self.call('homebrew','install'),'')
         brew.unlink()
@@ -73,11 +76,39 @@ class Services(unittest.TestCase):
         self.env.update(ACTUAL='a'*64,GATE='1')
         self.call('homebrew','install',False)
         self.assertFalse((self.home/'asked').exists())
+        self.assertTrue(progress.read_text().startswith('3|5|Verifying'))
         self.env.update(GATE='0')
         self.call('homebrew','install',False)
         self.assertTrue((self.home/'asked').exists())
         self.stub('osascript','cat >/dev/null; cp "$HOME/bin/fake-python" "$HOME/bin/brew"')
         self.assertIn('Homebrew installed',self.call('homebrew','install'))
+        self.assertEqual(progress.read_text().strip(), '5|5|Checking Homebrew')
+    def test_combined_checkpoints(self):
+        progress = self.home/'progress'
+        progress.touch()
+        self.env['OLLAPILOT_PROGRESS'] = str(progress)
+        self.call("both", "preflight")
+        self.assertEqual(progress.read_text(), '')
+        self.stub('brew', 'test -z "$OLLAPILOT_PROGRESS" || exit 1; if [ "$1" = install ]; then cat "$HOME/progress" > "$HOME/first"; touch "$HOME/bin/ollama"; chmod +x "$HOME/bin/ollama"; fi')
+        self.call("both", "setup")
+        self.assertEqual((self.home/'first').read_text().strip(), '1|2|Installing Ollama')
+        self.assertEqual(progress.read_text().strip(), '2|2|Installing Open WebUI')
+    def test_single_checkpoints(self):
+        progress = self.home/'progress'
+        progress.touch()
+        self.env['OLLAPILOT_PROGRESS'] = str(progress)
+        self.call('ollama','install')
+        self.assertEqual(progress.read_text().strip(), '2|2|Checking the Ollama executable')
+        self.call('web','install')
+        self.assertEqual(progress.read_text().strip(), '4|4|Checking the Open WebUI installation')
+    def test_checkpoint_refuses_symlink(self):
+        target = self.home/'other'
+        target.write_text('untouched')
+        progress = self.home/'progress'
+        progress.symlink_to(target)
+        self.env['OLLAPILOT_PROGRESS'] = str(progress)
+        self.call('ollama','install')
+        self.assertEqual(target.read_text(), 'untouched')
     def test_brew_optional_with_uv(self):
         (self.home/'bin/brew').unlink()
         self.assertIn("https://brew.sh", self.call("ollama","preflight"))
@@ -189,7 +220,7 @@ class Services(unittest.TestCase):
         import plistlib, struct
         info = plistlib.loads((source/'Info.plist').read_bytes())
         self.assertEqual(info['CFBundleIconFile'], 'OllaPilot.icns')
-        self.assertEqual(info['CFBundleShortVersionString'], '0.6.0')
+        self.assertEqual(info['CFBundleShortVersionString'], '0.6.1')
         with (source/'OllaPilot.png').open('rb') as f:
             header = f.read(24)
         self.assertEqual(header[:8], bytes.fromhex('89504e470d0a1a0a'))

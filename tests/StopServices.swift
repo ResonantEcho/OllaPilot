@@ -18,6 +18,11 @@ struct StopServicesTests {
         precondition(AITerm.search("TOKENS").contains { $0.name == "Tokens" })
         let notes = ModelNote.catalog
 #if FULL
+        let stage = InstallStage("2|4|Preparing Python 3.12\n")
+        precondition(stage?.index == 2 && stage?.total == 4 && stage?.title == "Preparing Python 3.12")
+        for invalid in ["", "2|1|Too far", "0|2|Zero", "1|99|Huge", "1|2|", "1|2|A|B", "1|2|A\nB"] {
+            precondition(InstallStage(invalid) == nil)
+        }
         let first = notes[0]
         let threshold = UInt64(first.sizeMB) * 2_000_000
         precondition(ModelFit.comfortable(first, ram: threshold))

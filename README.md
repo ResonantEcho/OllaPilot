@@ -1,4 +1,4 @@
-# OllaPilot 0.6.0 · Lite and Full
+# OllaPilot 0.6.1 · Lite and Full
 
 <img src="OllaPilot.png" width="112" alt="OllaPilot icon">
 
@@ -11,9 +11,11 @@
 | Model downloads, unloading, deletion and test prompts | | Yes |
 | External model folder, resource readings and diagnostics | | Yes |
 
+In Full, expand **Ollama**, **Chat**, **Models & tools** or **Learn & setup** as needed. OllaPilot remembers which sections you leave open. During installation, the current step and elapsed time stay visible. Filled segments mark completed steps. The moving segment represents the current step. Steps can take different amounts of time.
+
 Both are free development builds. Quit one before starting the other. Both use the same local services and Open WebUI data. Lite retains the original preference domain. Full has independent preferences. Quit older copies before upgrading. Closing the dashboard quits the app.
 
-In Full, select a chat interface and follow **Guided setup**. Once Ollama is running, open **Models**, choose a use, check the tag and license, then choose **Install**. Keep the sheet open. Canceling may leave partial files. Choose **Test** for a sample greeting and generation speed. Select the model inside your chat client. External servers are read-only in the manager. Unload releases memory. Delete removes the model for every client of that server.
+In Full, expand **Learn & setup** for **Guided setup**. Once Ollama is running, expand **Models & tools** and open **Models**, choose a use, check the tag and license, then choose **Install**. Keep the sheet open. Canceling may leave partial files. Choose **Test** for a sample greeting and generation speed. Select the model inside your chat client. External servers are read-only in the manager. Unload releases memory. Delete removes the model for every client of that server.
 
 Memory guidance compares estimated download size with half of installed RAM. Context, other applications and the actual variant affect performance. The space check allows an extra GB. With Ollama stopped, **Storage & updates** can select a dedicated folder on a connected SSD. No files move. Reconnect that drive before starting or restore the default folder. Lite uses the default library. Optional launch checks contact GitHub at most daily. Updates require manual installation.
 
