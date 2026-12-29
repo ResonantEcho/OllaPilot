@@ -70,6 +70,22 @@ struct StopServicesTests {
         for state in ["absent", "installed", "starting", "partial", "external", "unavailable", "online"] {
             precondition((Clients.portal(forLibreStatus: state) != nil) == (state == "online"))
         }
+        let unmanaged = Service(false)
+        unmanaged.live = "external"
+        unmanaged.restart(engine: .ollama)
+        precondition(!unmanaged.canRestart && !unmanaged.restarting && unmanaged.child == nil)
+        let timeout = await waitForExit(attempts: 0) { false }
+        precondition(!timeout)
+        let managed = Service(true)
+        let original = try sleeper()
+        managed.child = original
+        precondition(!managed.canRestart)
+        managed.live = "1.0"
+        precondition(managed.canRestart)
+        managed.stop()
+        precondition(!managed.canRestart)
+        let exited = await waitForExit(attempts: 25) { !original.isRunning }
+        precondition(exited)
         let external = try sleeper()
         defer { if external.isRunning { external.terminate() } }
         for mask in 0...3 {

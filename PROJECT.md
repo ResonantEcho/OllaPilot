@@ -2,7 +2,7 @@
 
 ## Current state
 
-OllaPilot 0.6.2 has Lite and Full development builds. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
+OllaPilot 0.7.0 has Lite and Full development builds. The dashboard installs, starts and stops managed services, checks versions, opens local endpoints and reads logs. Installation includes dependency checks, storage allowances and a confirmation sheet. Updates are informational. No automatic upgrades or migration.
 
 ## Decisions
 
@@ -87,7 +87,7 @@ InstallControl.swift runs one package helper at a time. It creates a private tem
 
 Bundle cancel.sh alongside all helpers. Only terminate a directly owned download child. Protect Homebrew, macOS authorization, uv, environment creation, writes and verification. Never uninstall completed packages, purge shared caches or delete chat data on cancel. Run the shell checks including cancel.sh, Python suite and both Swift harnesses. Verify the pinned buttons, protected-step messaging, canceled authorization, partial setup retry and cleanup on a live Mac before public release.
 
-## Unreleased · Mac engines and default browser
+## 0.7.0 · Mac engines and default browser
 
 Keep the build hold in AGENTS.md. Engines.swift stores the selection and local file paths per preference domain. engines.sh accepts only omlx, llama and mlx. Loopback ports are 8011, 8012 and 8013 respectively. Probe /v1/models but never adopt an unknown listener. Studio.swift checks the LM Studio CLI on port 1234 and verifies socket ownership before requesting server stop. If ownership cannot be established, stop from LM Studio. Do not stop its desktop app or daemon. Check upstream CLI output on a real Mac before release.
 
@@ -96,3 +96,7 @@ The Open WebUI helper accepts a fixed backend ID. The default keeps the original
 Non-build validation covers shell syntax and 46 simulated tests excluding installer build checks. Run Swift checks and both packages only when directed.
 
 The shared dashboard footer reads the bundled version and build number. The packaging step passes github.run_number to both editions and verifies CFBundleVersion before signing. Local builds use Info.plist unless OLLAPILOT_BUILD_NUMBER is set. Check both footers against the next authorized run while scrolling.
+
+## 0.7.0 · Restart
+
+Use the managed process identity, wait for termination and recheck availability before launch. Desktop apps get a normal quit request with a 30-second limit. Only restart the LibreChat API container and leave MongoDB running. LM Studio restart requires a confirmed stop. Live checks needed for active generations, save prompts, profile retention, disconnected model volumes, port conflicts and an external replacement process. All 51 local simulated tests and shell syntax checks passed. The user requested the 0.7.0 build. Resume the build hold afterward.

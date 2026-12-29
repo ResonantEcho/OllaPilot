@@ -179,6 +179,13 @@ case "${1:-}" in
         cd "$dir"
         docker compose -p "$project" -f compose.yaml up -d --no-build --pull never
         ;;
+    restart)
+        installed && identity && engine || { echo "Cannot verify local installation."; exit 1; }
+        # Keep MongoDB running. Never restart an external listener or a stopped project.
+        id=$(owned api)
+        [[ "$id" =~ ^[a-f0-9]{64}$ ]] || { echo "No unique running LibreChat API container."; exit 1; }
+        docker restart --time 75 "$id"
+        ;;
     stop)
         installed && identity && engine || { echo "Cannot verify local installation."; exit 1; }
         # Use immutable container IDs, never port numbers, names or an entire Compose project.

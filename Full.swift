@@ -305,7 +305,7 @@ struct PilotMenu: View {
         }
         if engines.owned || model.canStop || web.canStop || clients.hasManaged {
             Button("Stop services") { send("stop") }
-                .disabled(engines.busy || setup.busy || clients.busy || model.installer != nil || web.installer != nil)
+                .disabled(model.restarting || web.restarting || engines.busy || setup.busy || clients.busy || model.installer != nil || web.installer != nil)
         }
         Divider()
         Button("Quit OllaPilot Full") { NSApp.terminate(nil) }

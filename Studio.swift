@@ -135,8 +135,9 @@ final class Studio: ObservableObject {
         message = "Select and load a model in LM Studio."
     }
 
-    func stop() async {
-        guard !busy, owned, let owner else { return }
+    @discardableResult
+    func stop() async -> Bool {
+        guard !busy, owned, let owner else { return false }
         busy = true
         revision += 1
         defer { busy = false }
@@ -145,12 +146,13 @@ final class Studio: ObservableObject {
             forget()
             online = false
             message = "The server changed. No stop command was sent."
-            return
+            return false
         }
         _ = await invoke(cli, ["server", "stop"])
         let after = await status()
         forget()
         online = after?.localPort == true
         message = after?.running == false ? "" : "Check server status in LM Studio."
+        return after?.running == false
     }
 }

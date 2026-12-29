@@ -207,7 +207,7 @@ final class Clients: ObservableObject {
     }
     func perform(_ chat: Chat, _ action: String, model: Service, useOllama: Bool = true) {
         guard !busy, chat.desktop || chat == .libre else { return }
-        operation = ["install":"Installing", "stop":"Stopping", "check":"Checking"][action] ?? "Starting"
+        operation = ["restart":"Restarting", "install":"Installing", "stop":"Stopping", "check":"Checking"][action] ?? "Starting"
         operation += " " + chat.title + "…"
         notices[chat] = nil
         installing = action == "install"
@@ -222,11 +222,33 @@ final class Clients: ObservableObject {
                     return
                 }
                 await scan(chat)
-                if action == "start" {
+                let restarting = action == "restart"
+                if restarting {
+                    guard canStop(chat) else { notices[chat] = "Ownership changed. Restart skipped."; return }
+                    if chat.desktop {
+                        guard let original = owned[chat], let path = paths[chat],
+                              path.resolvingSymlinksInPath() == original.bundleURL?.resolvingSymlinksInPath()
+                        else { notices[chat] = "The application path changed. Restart skipped."; return }
+                        guard original.terminate() else {
+                            notices[chat] = "Quit declined. Check the application for a save prompt."
+                            return
+                        }
+                        guard await waitForExit({ original.isTerminated }) else {
+                            notices[chat] = "Quit timed out. Check for a save prompt and retry."
+                            return
+                        }
+                        await scan(chat)
+                        guard paths[chat] == path, !active(chat) else {
+                            notices[chat] = "The application changed or reopened. Restart skipped."
+                            return
+                        }
+                    } else if libre != "online" { return }
+                }
+                if action == "start" || (restarting && chat.desktop) {
                     if active(chat) { open(chat); return }
                     guard installed(chat) else { notices[chat] = "Check the installation and try again."; return }
-                    if useOllama { await model.refresh() }
-                    if useOllama && model.live == nil {
+                    if !restarting && useOllama { await model.refresh() }
+                    if !restarting && useOllama && model.live == nil {
                         guard model.installed else { notices[chat] = "Install Ollama first using the server card."; return }
                         operation = "Starting Ollama…"
                         if model.child == nil { model.run("start") }
@@ -239,7 +261,7 @@ final class Clients: ObservableObject {
                         operation = "Starting " + chat.title + "…"
                     }
                     if chat.desktop {
-                        await scan(chat)
+                        if !restarting { await scan(chat) }
                         if active(chat) { open(chat); return }
                         if UserDefaults.standard.bool(forKey: "blocked." + chat.id) {
                             guard await capture(chat.id, "verify") == "ok" else {
@@ -431,6 +453,9 @@ struct ClientCard: View {
         HStack(spacing: 12) {
             if clients.active(chat) {
                 if clients.canStop(chat) {
+                    if chat.desktop || clients.libre == "online" {
+                        Button("Restart") { clients.perform(chat, "restart", model: model) }
+                    }
                     Button("Stop", role: .destructive) { clients.perform(chat, "stop", model: model) }
                 }
                 if chat == .libre, let url = clients.librePortal { PortalButton(url: url) }
@@ -452,7 +477,9 @@ struct ClientCard: View {
             }
             Button("Show log") { NSWorkspace.shared.open(clients.log(chat)) }
                 .disabled(!FileManager.default.fileExists(atPath: clients.log(chat).path))
-            Button("Check for updates") { clients.perform(chat, "check", model: model) }
+            Button { clients.perform(chat, "check", model: model) } label: {
+                Image(systemName: "arrow.triangle.2.circlepath")
+            }.help("Check for updates").accessibilityLabel("Check for updates")
         }.disabled(busy)
     }
 }

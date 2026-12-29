@@ -324,7 +324,7 @@ exit 7
         import plistlib, struct
         info = plistlib.loads((source/'Info.plist').read_bytes())
         self.assertEqual(info['CFBundleIconFile'], 'OllaPilot.icns')
-        self.assertEqual(info['CFBundleShortVersionString'], '0.6.2')
+        self.assertEqual(info['CFBundleShortVersionString'], '0.7.0')
         with (source/'OllaPilot.png').open('rb') as f:
             header = f.read(24)
         self.assertEqual(header[:8], bytes.fromhex('89504e470d0a1a0a'))

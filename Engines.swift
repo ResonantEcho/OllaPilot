@@ -46,6 +46,7 @@ final class Engines: ObservableObject {
     @Published private(set) var state = "offline"
     @Published private(set) var child: Process?
     @Published private(set) var stopping = false
+    @Published private(set) var restarting = false
     @Published private(set) var installing = false
     @Published private(set) var checking = false
     @Published private(set) var message = ""
@@ -60,13 +61,14 @@ final class Engines: ObservableObject {
         observer = studio.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
     var alternate: Bool { selected != .ollama }
-    var busy: Bool { installing || studio.busy || stopping || checking }
+    var busy: Bool { restarting || installing || studio.busy || stopping || checking }
     var owned: Bool { child != nil || studio.owned }
     // A generic OpenAI-compatible response alone cannot identify a third-party process.
-    var online: Bool { !checking && !stopping && (selected == .studio ? studio.online : child?.isRunning == true && state == "online") }
+    var online: Bool { !restarting && !checking && !stopping && (selected == .studio ? studio.online : child?.isRunning == true && state == "online") }
     var conflict: Bool { selected.usesHelper && !owned && state != "offline" }
     var available: Bool { selected == .studio ? studio.installed : installed }
     var status: String {
+        if restarting { return "Restarting…" }
         if checking { return "Checking…" }
         if installing { return "Installing…" }
         if stopping { return "Stopping…" }
@@ -94,7 +96,7 @@ final class Engines: ObservableObject {
     }
     func refresh() async {
         let engine = selected
-        guard alternate, !installing, !probing else { return }
+        guard alternate, !restarting, !installing, !probing else { return }
         probing = true
         defer { probing = false; if selected == engine { checking = false } }
         if engine == .studio {
@@ -103,7 +105,7 @@ final class Engines: ObservableObject {
         }
         let present = await capture(engine.id, "status")
         let response = await capture(engine.id, "probe")
-        guard selected == engine, !installing, !Task.isCancelled else { return }
+        guard selected == engine, !restarting, !installing, !Task.isCancelled else { return }
         installed = present == "installed"
         state = response ?? "offline"
     }
@@ -173,6 +175,25 @@ final class Engines: ObservableObject {
             message = ""
         } catch { message = error.localizedDescription }
     }
+    func restart() {
+        guard owned, online, !busy else { return }
+        restarting = true
+        Task {
+            defer { restarting = false }
+            if selected == .studio {
+                if await studio.stop() { await studio.start() }
+                return
+            }
+            await stop()
+            guard await waitForExit({ self.child == nil && !self.probing }) else {
+                message = "Shutdown timed out. No second engine was launched."
+                return
+            }
+            state = "offline"
+            restarting = false
+            start()
+        }
+    }
     func stop() async {
         if studio.owned { await studio.stop() }
         if let child, child.isRunning, !stopping {
@@ -217,6 +238,7 @@ struct EnginePicker: View {
                 }
                 HStack {
                     if engines.owned {
+                        if engines.online { Button("Restart") { engines.restart() } }
                         Button("Stop", role: .destructive) { Task { await engines.stop() } }
                     } else if !engines.online {
                         Button(engines.action, action: launch).buttonStyle(.borderedProminent).disabled(engines.conflict)

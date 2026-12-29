@@ -1,10 +1,10 @@
-# OllaPilot 0.6.2 · Lite and Full
+# OllaPilot 0.7.0 · Lite and Full
 
 <img src="OllaPilot.png" width="112" alt="OllaPilot icon">
 
-## Unreleased on main
+## Choose an AI engine
 
-The last built version is 0.6.2. The following changes are in source only.
+Use **Restart** next to Stop to relaunch a running engine, Open WebUI or a managed chat app. Active requests can be interrupted. Restarting LibreChat affects its API container only. Resolve any save prompt in the desktop app. If it declines to quit or takes too long, OllaPilot skips the relaunch. External apps and custom URLs remain under their original owner’s control.
 
 Choose **AI engine** in Lite or Full. Stop managed services before switching. Your selection is saved on this Mac. No model files are converted or moved.
 

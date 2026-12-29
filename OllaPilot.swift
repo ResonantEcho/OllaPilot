@@ -50,6 +50,17 @@ func field(_ json: String?, _ path: String...) -> String? {
     return value as? String
 }
 
+// Wait for the owning termination handler to release the original process.
+// Never schedule a delayed launch after a declined or timed-out shutdown.
+@MainActor
+func waitForExit(attempts: Int = 150, _ exited: () -> Bool) async -> Bool {
+    for _ in 0..<attempts {
+        if exited() { return true }
+        do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return false }
+    }
+    return exited()
+}
+
 @MainActor
 final class Service: ObservableObject {
     let id: String
@@ -65,6 +76,7 @@ final class Service: ObservableObject {
     @Published var message = ""
     @Published var checking = false
     @Published var stopping = false
+    @Published private(set) var restarting = false
     @Published var child: Process?
     @Published var installer: Process?
     private var refreshing = false
@@ -75,6 +87,7 @@ final class Service: ObservableObject {
         binary = isModel ? "/opt/homebrew/opt/ollama/bin/ollama" : root.appendingPathComponent("env/bin/open-webui").path
     }
     var status: String {
+        if restarting { return "Restarting" }
         if installer != nil { return "Installing" }
         if stopping { return "Stopping" }
         if live != nil { return child == nil ? "External" : "Online" }
@@ -165,6 +178,7 @@ final class Service: ObservableObject {
             p.terminationHandler = { [weak self] finished in
                 Task { @MainActor in
                     guard let self else { return }
+                    guard self.child === finished else { return }
                     let expected = self.stopping
                     self.child = nil
                     self.stopping = false
@@ -180,7 +194,27 @@ final class Service: ObservableObject {
             child = p
         } catch { message = error.localizedDescription }
     }
-    var endpointReady: Bool { live != nil && !stopping }
+    var endpointReady: Bool { live != nil && !stopping && !restarting }
+    var canRestart: Bool { canStop && endpointReady && installer == nil }
+    func restart(engine: Engine) {
+        guard canRestart else { return }
+        restarting = true
+        message = ""
+        stop()
+        Task {
+            defer { restarting = false }
+            guard await waitForExit({ self.child == nil }) else {
+                message = "Shutdown timed out. No second instance was launched."
+                return
+            }
+            await refresh()
+            guard live == nil, child == nil else {
+                message = "Another service is active. Restart skipped."
+                return
+            }
+            run("start", engine: engine)
+        }
+    }
     var canStop: Bool { child?.isRunning == true && !stopping }
 
     static func stopAll(model: Service, web: Service) {
@@ -418,6 +452,10 @@ struct Card: View {
             HStack(spacing: 12) {
                 Group {
                     if service.child != nil {
+                        if service.canRestart {
+                            Button("Restart") { service.restart(engine: backend) }
+                                .help("Restart " + service.title + ". Active requests may be interrupted.")
+                        }
                         Button("Stop", role: .destructive) { service.stop() }.disabled(service.stopping)
                     } else if service.live == nil {
                         if service.installed {
@@ -479,7 +517,7 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if engines.installing || engines.studio.busy || clients.busy || setup.busy || model.installer != nil || web.installer != nil {
+        if model.restarting || web.restarting || engines.restarting || engines.installing || engines.studio.busy || clients.busy || setup.busy || model.installer != nil || web.installer != nil {
             let alert = NSAlert()
             alert.messageText = "An operation is still running"
             alert.informativeText = "Wait for it to finish before quitting."
@@ -548,7 +586,7 @@ struct Dashboard: View {
     @State private var panel: ToolPanel?
 #endif
     @State private var ready = false
-    private var busy: Bool { engines.busy || clients.busy || setup.busy || model.installer != nil || web.installer != nil }
+    private var busy: Bool { web.restarting || model.restarting || engines.busy || clients.busy || setup.busy || model.installer != nil || web.installer != nil }
     private var chosen: Chat { clients.choice }
     private var missingModel: Bool { !model.installed && model.live == nil }
     private var budget: Int {
@@ -557,6 +595,9 @@ struct Dashboard: View {
     private var online: Bool { model.endpointReady && web.endpointReady }
     private var subtitle: String {
         if !ready { return "Checking this Mac…" }
+        if model.restarting { return "Restarting Ollama…" }
+        if web.restarting { return "Restarting Open WebUI…" }
+        if engines.restarting { return "Restarting " + engines.selected.title + "…" }
         if engines.installing { return "Installing " + engines.selected.title + "…" }
         if clients.busy { return clients.operation }
         if setup.busy { return setup.detail }

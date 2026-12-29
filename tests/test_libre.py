@@ -24,12 +24,14 @@ echo "$*" >> "$HOME/calls"
 case "$1" in
 context) echo unix:///var/run/docker.sock ;;
 info) exit ${DOWN:-0} ;;
+restart) exit ${RESTART_FAIL:-0} ;;
 pull) exit ${FAIL:-0} ;;
 image) printf 'test/image@sha256:%064d\n' 1 ;;
 ps)
     [[ "$*" = *"label=io.ollapilot.owner=$(cat "$HOME/Library/Application Support/OllaPilot/LibreChat/owner")"* ]] || exit 1
     [[ "$*" = *"label=com.docker.compose.project=ollapilot-"* ]] || exit 1
     if [ "${RUN:-0}" = db ] && [[ "$*" = *service=mongodb ]]; then printf '%064d\n' 2; fi
+    if [ "${RUN:-0}" = multiple ]; then printf '%064d\n' 1 3; fi
     if [ "${RUN:-0}" = 1 ]; then
         case "$*" in *service=api) printf '%064d\n' 1 ;; *service=mongodb) printf '%064d\n' 2 ;; *) exit 1 ;; esac
     fi ;;
@@ -126,6 +128,31 @@ pull)
         self.call('stop',False)
         stops=[l for l in (self.home/'calls').read_text().splitlines() if l.startswith('stop ')]
         self.assertEqual(stops,[f'stop --time 75 {n:064d}' for n in (1,2)])
+
+    def test_restart_only_owned_api(self):
+        self.call('install')
+        self.env.update(PORT='0', RUN='1')
+        self.call('restart')
+        commands=(self.home/'calls').read_text().splitlines()
+        restart=f'restart --time 75 {1:064d}'
+        self.assertEqual([line for line in commands if line.startswith('restart ')], [restart])
+        self.assertFalse(any(line.startswith(('stop ', 'rm ', 'volume ', 'compose -p ')) and
+                             'config --quiet' not in line for line in commands))
+        self.env['RESTART_FAIL']='1'
+        self.call('restart',False)
+
+    def test_restart_rejects_unverified_api(self):
+        self.call('install')
+        self.env['PORT']='0'
+        for state in ['0','db','multiple']:
+            self.env['RUN']=state
+            self.call('restart',False)
+        self.env.update(RUN='1',DOCKER_HOST='tcp://remote:2375')
+        self.call('restart',False)
+        del self.env['DOCKER_HOST']
+        (self.dir/'owner').unlink()
+        self.call('restart',False)
+        self.assertNotIn('restart --',(self.home/'calls').read_text())
 
     def test_failed_pull(self):
         self.env['FAIL']='1'
