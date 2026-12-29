@@ -179,6 +179,7 @@ final class Service: ObservableObject {
             child = p
         } catch { message = error.localizedDescription }
     }
+    var endpointReady: Bool { live != nil && !stopping }
     var canStop: Bool { child?.isRunning == true && !stopping }
 
     static func stopAll(model: Service, web: Service) {
@@ -394,15 +395,21 @@ struct Card: View {
                     Text(service.status).font(.callout.weight(.medium))
                 }.padding(.vertical, 5).padding(.horizontal, 10).background(statusColor.opacity(0.12), in: Capsule())
             }
-            HStack {
-                Text(endpoint).font(.callout.monospaced()).textSelection(.enabled)
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(endpoint, forType: .string)
-                } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.borderless)
-                    .help("Copy local address").accessibilityLabel("Copy local address")
-                Spacer()
-                Text(service.comparison).font(.callout).foregroundStyle(.secondary)
+            if service.endpointReady || !service.comparison.isEmpty {
+                HStack {
+                    if service.endpointReady {
+                        Text(endpoint).font(.callout.monospaced()).textSelection(.enabled)
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(endpoint, forType: .string)
+                        } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.borderless)
+                            .help("Copy local address").accessibilityLabel("Copy local address")
+                    }
+                    Spacer()
+                    if !service.comparison.isEmpty {
+                        Text(service.comparison).font(.callout).foregroundStyle(.secondary)
+                    }
+                }
             }
             Divider()
             HStack(spacing: 12) {
@@ -420,7 +427,7 @@ struct Card: View {
                         }
                     }
                 }.disabled(busy)
-                if service.live != nil {
+                if service.endpointReady {
                     Link(engine ? "Model API" : "Open WebUI", destination: URL(string: service.address + (engine ? "/api/tags" : "/"))!)
                 }
                 Spacer()

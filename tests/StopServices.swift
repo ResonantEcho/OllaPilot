@@ -50,6 +50,18 @@ struct StopServicesTests {
                     "https://example.org", "http://localhost/?token=abc", "javascript:alert(1)"] {
             precondition(Chat.localURL(url) == nil)
         }
+        for isModel in [true, false] {
+            let service = Service(isModel)
+            service.installed = true
+            precondition(!service.endpointReady)
+            service.live = "1.0"
+            precondition(service.endpointReady)
+            service.stopping = true
+            precondition(!service.endpointReady)
+        }
+        for state in ["absent", "installed", "starting", "partial", "external", "unavailable", "online"] {
+            precondition((Clients.portal(forLibreStatus: state) != nil) == (state == "online"))
+        }
         let external = try sleeper()
         defer { if external.isRunning { external.terminate() } }
         for mask in 0...3 {

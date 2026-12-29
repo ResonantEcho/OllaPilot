@@ -241,8 +241,12 @@ final class Clients: ObservableObject {
             } catch { notices[chat] = error.localizedDescription }
         }
     }
+    var librePortal: URL? { Self.portal(forLibreStatus: libre) }
+    static func portal(forLibreStatus status: String) -> URL? {
+        status == "online" ? URL(string: "http://127.0.0.1:3080") : nil
+    }
     func open(_ chat: Chat) {
-        if chat == .libre && libre == "online" { NSWorkspace.shared.open(URL(string: "http://127.0.0.1:3080")!) }
+        if chat == .libre, let librePortal { NSWorkspace.shared.open(librePortal) }
         else if let app = running[chat] { _ = app.activate(options: []) }
     }
     func quit(_ chat: Chat) {
@@ -356,14 +360,17 @@ struct ClientCard: View {
                 if chat.desktop {
                     HStack {
                         Text("Choose Ollama in the app’s provider settings.").foregroundStyle(.secondary)
-                        Text(model.address).font(.callout.monospaced()).textSelection(.enabled)
-                        Button("Copy") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(model.address, forType: .string)
-                        }.buttonStyle(.link)
+                        if model.endpointReady {
+                            Text(model.address).font(.callout.monospaced()).textSelection(.enabled)
+                            Button("Copy") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(model.address, forType: .string)
+                            }.buttonStyle(.link)
+                        }
                     }
                 } else {
-                    Text("Local Docker Compose  ·  http://127.0.0.1:3080  ·  Requires a running Docker engine")
+                    Text(clients.librePortal.map { "Local Docker Compose  ·  " + $0.absoluteString }
+                         ?? "Local Docker Compose  ·  Requires a running Docker engine")
                         .foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 Divider()
