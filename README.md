@@ -2,6 +2,24 @@
 
 <img src="OllaPilot.png" width="112" alt="OllaPilot icon">
 
+## Unreleased on main
+
+The last built version is 0.6.2. The following changes are in source only.
+
+Choose **AI engine** in Lite or Full. Stop managed services before switching. Your selection is saved on this Mac. No model files are converted or moved.
+
+| Engine | Setup | Model selection |
+| --- | --- | --- |
+| Ollama (default) | Existing Homebrew flow | Ollama library, including Full’s built-in manager |
+| [LM Studio](https://lmstudio.ai/download) | Download from the publisher, open once and enable the CLI | Load a model in LM Studio. The server uses port 1234 |
+| [oMLX](https://github.com/jundot/omlx) | Publisher’s Homebrew tap, macOS 15 or later | Select a folder of MLX models |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) | Homebrew formula | Select a local GGUF file |
+| [MLX LM](https://github.com/ml-explore/mlx-lm) | Isolated Python environment with uv | Select one MLX model folder with config.json and weights |
+
+Use trusted model sources. Local services share access with other programs on your Mac. Managed Open WebUI starts a separate profile for each alternate engine. Create the first administrator account for each new profile. Switching back restores the previous profile. External portals and desktop clients retain their own settings. Configure compatible desktop clients manually with the engine API. LibreChat requires Ollama. The advanced model manager and diagnostics currently target Ollama.
+
+Choose **Launch Web Portal** once the portal responds. It opens in the default browser. A custom local address is shown only when entering or editing it. While selected, OllaPilot sends local HTTP HEAD checks without following redirects. A response indicates reachability only. A model still needs to be loaded.
+
 ## Choose an edition
 
 | Feature | Lite | Full |
@@ -11,7 +29,7 @@
 | Model downloads, unloading, deletion and test prompts | | Yes |
 | External model folder, resource readings and diagnostics | | Yes |
 
-In Full, expand **Ollama**, **Chat**, **Models & tools** or **Learn & setup** as needed. OllaPilot remembers which sections you leave open. During installation, the current step and elapsed time stay visible. Filled segments mark completed steps. The moving segment represents the current step. Steps can take different amounts of time.
+In Full, expand **AI engine**, **Chat**, **Models & tools** or **Learn & setup** as needed. OllaPilot remembers which sections you leave open. During installation, the current step and elapsed time stay visible. Filled segments mark completed steps. The moving segment represents the current step. Steps can take different amounts of time.
 
 **Cancel Installation** is available in both editions during setup and in the Homebrew sheet. OllaPilot can stop its own Homebrew installer download and LibreChat image pulls. Package managers handle their own downloads and writes together. A request during those steps waits until the next safe boundary. The final package may finish. Keep OllaPilot open until it reports the result. Retry from the dashboard to recheck dependencies and reuse completed work. Cached downloads can remain.
 
@@ -42,7 +60,7 @@ Select a tile below the Ollama server. The selection persists on this Mac. Switc
 | LobeHub | Mac app via Homebrew | Select Ollama in provider settings |
 | LibreChat | Local Docker Compose and MongoDB | Start Docker first, install, start and register at 127.0.0.1:3080 |
 | Custom URL | Local browser shortcut | Save an existing HTTP(S) localhost address without credentials or query parameters |
-| Ollama only | No interface installation | Use the API with your own tools |
+| Engine only | No interface installation | Use the API with your own tools |
 
 The desktop clients use their own onboarding, model selection, data and privacy settings. Use the copy button for the Ollama base URL. OllaPilot does not change provider preferences or share chats. Models are shared when clients use the same Ollama server. Desktop apps can offer external services. Check which provider is active before sending sensitive data.
 
@@ -56,7 +74,7 @@ Open [macOS builds](https://github.com/ResonantEcho/OllaPilot/actions/workflows/
 
 Choose **Set up both** to review dependencies and available storage. **Install and start** checks both services before changing packages, installs only missing components, waits for Ollama, then starts Open WebUI. If needed, choose **Install Homebrew**. OllaPilot downloads the official package in the background and rechecks dependencies. macOS handles administrator approval. The dashboard also supports individual installs. Setup itself leaves model selection to you.
 
-If a step fails, open **Setup log** or the service log and address the reported issue. Retry setup to keep completed installations. Startup checks wait up to about a minute for Ollama and five minutes for WebUI. A timeout does not kill the process. When both APIs respond, use **Open chat**. On a new WebUI installation create your first administrator account promptly.
+If a step fails, open **Setup log** or the service log and address the reported issue. Retry setup to keep completed installations. Startup checks wait up to about a minute for Ollama and five minutes for WebUI. A timeout does not kill the process. When both APIs respond, use **Launch Web Portal**. On a new WebUI installation create your first administrator account promptly.
 
 ## Build locally for personal testing
 

@@ -13,7 +13,7 @@ enum Chat: String, CaseIterable, Identifiable {
         case .lobe: return "LobeHub"
         case .libre: return "LibreChat"
         case .custom: return "Custom URL"
-        case .engine: return "Ollama only"
+        case .engine: return "Engine only"
         }
     }
     var symbol: String {
@@ -54,6 +54,9 @@ enum Chat: String, CaseIterable, Identifiable {
     }
     var desktop: Bool { [.anything, .chatbox, .cherry, .lobe].contains(self) }
     var budget: Int { self == .libre ? 8 : (self == .web ? 10 : 2) }
+    static func portalResponded(_ status: Int) -> Bool {
+        (200..<400).contains(status) || [401, 403, 405].contains(status)
+    }
     static func localURL(_ text: String) -> URL? {
         guard let parts = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
               ["http", "https"].contains(parts.scheme?.lowercased() ?? ""),
@@ -64,12 +67,47 @@ enum Chat: String, CaseIterable, Identifiable {
     }
 }
 
+struct PortalButton: View {
+    let url: URL
+    var body: some View {
+        Button { NSWorkspace.shared.open(url) } label: {
+            Label("Launch Web Portal", systemImage: "safari")
+        }.buttonStyle(.borderedProminent).help("Open in your default browser")
+    }
+}
+
 @MainActor
 final class Clients: ObservableObject {
     @Published var choice = Chat(rawValue: UserDefaults.standard.string(forKey: "chatInterface") ?? "") ?? .web {
         didSet { UserDefaults.standard.set(choice.id, forKey: "chatInterface") }
     }
     @Published var custom = UserDefaults.standard.string(forKey: "customChatURL") ?? ""
+    @Published private(set) var customPortal: URL?
+    func checkPortal() async {
+        guard choice == .custom, let url = Chat.localURL(custom) else { customPortal = nil; return }
+        let reachable = await Task.detached(priority: .utility) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+            p.arguments = ["-q", "--noproxy", "*", "--globoff", "--head", "--silent", "--max-time", "2",
+                           "--output", "/dev/null", "--write-out", "%{http_code}", url.absoluteString]
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            p.standardError = FileHandle.nullDevice
+            p.standardInput = FileHandle.nullDevice
+            do { try p.run() } catch { return false }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            guard p.terminationStatus == 0, let status = Int(String(decoding: data, as: UTF8.self)) else { return false }
+            return Chat.portalResponded(status)
+        }.value
+        guard !Task.isCancelled, choice == .custom, Chat.localURL(custom) == url else { return }
+        customPortal = reachable ? url : nil
+    }
+    func savePortal(_ url: URL) {
+        customPortal = nil
+        custom = url.absoluteString
+        UserDefaults.standard.set(custom, forKey: "customChatURL")
+    }
     @Published private(set) var paths: [Chat: URL] = [:]
     @Published private(set) var running: [Chat: NSRunningApplication] = [:]
     @Published private(set) var owned: [Chat: NSRunningApplication] = [:]
@@ -167,7 +205,7 @@ final class Clients: ObservableObject {
             do { try process.run() } catch { done.resume(throwing: error) }
         }
     }
-    func perform(_ chat: Chat, _ action: String, model: Service) {
+    func perform(_ chat: Chat, _ action: String, model: Service, useOllama: Bool = true) {
         guard !busy, chat.desktop || chat == .libre else { return }
         operation = ["install":"Installing", "stop":"Stopping", "check":"Checking"][action] ?? "Starting"
         operation += " " + chat.title + "…"
@@ -187,8 +225,8 @@ final class Clients: ObservableObject {
                 if action == "start" {
                     if active(chat) { open(chat); return }
                     guard installed(chat) else { notices[chat] = "Check the installation and try again."; return }
-                    await model.refresh()
-                    if model.live == nil {
+                    if useOllama { await model.refresh() }
+                    if useOllama && model.live == nil {
                         guard model.installed else { notices[chat] = "Install Ollama first using the server card."; return }
                         operation = "Starting Ollama…"
                         if model.child == nil { model.run("start") }
@@ -277,6 +315,7 @@ struct InterfacePicker: View {
     @ObservedObject var clients: Clients
     @ObservedObject var web: Service
     let busy: Bool
+    let alternate: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
@@ -286,7 +325,7 @@ struct InterfacePicker: View {
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: 9) {
                 ForEach(Chat.allCases) { chat in
-                    tile(chat)
+                    tile(chat).disabled(alternate && chat == .libre).help(alternate && chat == .libre ? "Requires Ollama" : chat.title)
                 }
             }
         }
@@ -323,7 +362,9 @@ struct ClientCard: View {
     @ObservedObject var model: Service
     let busy: Bool
     @Binding var plan: Plan?
+    @ObservedObject var engines: Engines
     @State private var draft = ""
+    @State private var editing = false
     private var chat: Chat { clients.choice }
 
     var body: some View {
@@ -342,36 +383,40 @@ struct ClientCard: View {
                 Text("Use the server API with your own tools. Changing the selection leaves other chats running.")
                     .foregroundStyle(.secondary)
             } else if chat == .custom {
-                Text("Open an existing local chat website. Its server stays under your control.").foregroundStyle(.secondary)
-                HStack {
-                    TextField("http://127.0.0.1:3000", text: $draft).textFieldStyle(.roundedBorder)
-                    Button("Save and open") {
-                        if let url = Chat.localURL(draft) {
-                            clients.custom = url.absoluteString
-                            UserDefaults.standard.set(clients.custom, forKey: "customChatURL")
-                            NSWorkspace.shared.open(url)
-                        }
-                    }.disabled(Chat.localURL(draft) == nil)
-                }.onAppear { draft = clients.custom }
-                if !draft.isEmpty && Chat.localURL(draft) == nil {
-                    Text("Use HTTP or HTTPS with localhost or 127.0.0.1, without credentials, query or fragment.").foregroundStyle(.orange)
+                if editing || Chat.localURL(clients.custom) == nil {
+                    HStack {
+                        TextField("Local chat address", text: $draft).textFieldStyle(.roundedBorder)
+                        Button("Save") {
+                            guard let url = Chat.localURL(draft) else { return }
+                            clients.savePortal(url)
+                            editing = false
+                        }.disabled(Chat.localURL(draft) == nil)
+                        if editing { Button("Cancel") { editing = false } }
+                    }
+                    Text("Enter a local HTTP or HTTPS address without credentials, query or fragment.").foregroundStyle(.secondary)
+                } else {
+                    HStack {
+                        if let url = clients.customPortal { PortalButton(url: url) }
+                        else { Text("Waiting for local portal…").foregroundStyle(.secondary) }
+                        Spacer()
+                        Button("Edit address") { draft = clients.custom; editing = true }
+                    }
                 }
             } else {
                 if chat.desktop {
                     HStack {
-                        Text("Choose Ollama in the app’s provider settings.").foregroundStyle(.secondary)
-                        if model.endpointReady {
-                            Text(model.address).font(.callout.monospaced()).textSelection(.enabled)
+                        Text(engines.alternate ? "Choose an OpenAI-compatible provider and paste this API when online." : "Choose Ollama in the app’s provider settings.").foregroundStyle(.secondary)
+                        if (engines.alternate ? engines.online : model.endpointReady) {
+                            let address = engines.alternate ? engines.selected.base : model.address
+                            Text(address).font(.callout.monospaced()).textSelection(.enabled)
                             Button("Copy") {
                                 NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(model.address, forType: .string)
+                                NSPasteboard.general.setString(address, forType: .string)
                             }.buttonStyle(.link)
                         }
                     }
                 } else {
-                    Text(clients.librePortal.map { "Local Docker Compose  ·  " + $0.absoluteString }
-                         ?? "Local Docker Compose  ·  Requires a running Docker engine")
-                        .foregroundStyle(.secondary).textSelection(.enabled)
+                    Text("Local Docker Compose · Requires a running Docker engine").foregroundStyle(.secondary)
                 }
                 Divider()
                 controls
@@ -388,12 +433,13 @@ struct ClientCard: View {
                 if clients.canStop(chat) {
                     Button("Stop", role: .destructive) { clients.perform(chat, "stop", model: model) }
                 }
-                if chat.desktop || clients.libre == "online" {
+                if chat == .libre, let url = clients.librePortal { PortalButton(url: url) }
+                else if chat.desktop {
                     Button("Open") { clients.open(chat) }.buttonStyle(.borderedProminent)
                 }
                 if clients.status(chat) == "External" { Text("Managed elsewhere").foregroundStyle(.secondary) }
             } else if clients.installed(chat) {
-                Button("Start") { clients.perform(chat, "start", model: model) }.buttonStyle(.borderedProminent)
+                Button("Start") { clients.perform(chat, "start", model: model, useOllama: !engines.alternate) }.buttonStyle(.borderedProminent)
             } else {
                 Button("Install") {
                     plan = Plan(id: chat.id, title: "Install " + chat.title, budget: chat.budget)

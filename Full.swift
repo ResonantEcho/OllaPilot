@@ -196,6 +196,7 @@ struct DashboardSection<Content: View>: View {
 }
 
 struct FullTools: View {
+    @ObservedObject var engines: Engines
     @ObservedObject var model: Service
     @ObservedObject var web: Service
     @ObservedObject var clients: Clients
@@ -207,21 +208,32 @@ struct FullTools: View {
     @AppStorage("learnOpen") private var learnOpen = false
     var body: some View {
         VStack(spacing: 12) {
-            DashboardSection(title: "Models & tools", symbol: "cube", summary: "Library, diagnostics and storage",
+            DashboardSection(title: "Models & tools", symbol: "cube", summary: engines.alternate ? engines.selected.title + " · Model source" : "Library, diagnostics and storage",
                              color: .purple, expanded: $toolsOpen) {
-                HStack(spacing: 12) {
-                    Button { panel = .models } label: { Label("Models", systemImage: "cube") }.buttonStyle(.borderedProminent)
-                    Button { panel = .health } label: { Label("Diagnose & repair", systemImage: "waveform.path.ecg") }
-                    Button { panel = .settings } label: { Label("Storage & updates", systemImage: "externaldrive") }
-                    Spacer()
-                }.disabled(busy)
+                if engines.alternate {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(engines.selected.tip)
+                        Text("Ollama library tools and diagnostics are available when Ollama is selected.").foregroundStyle(.secondary)
+                        if engines.selected.usesHelper {
+                            Button("Choose local model…") { engines.choose() }.disabled(busy || engines.owned)
+                        }
+                        ReleaseCheck()
+                    }
+                } else {
+                    HStack(spacing: 12) {
+                        Button { panel = .models } label: { Label("Models", systemImage: "cube") }.buttonStyle(.borderedProminent)
+                        Button { panel = .health } label: { Label("Diagnose & repair", systemImage: "waveform.path.ecg") }
+                        Button { panel = .settings } label: { Label("Storage & updates", systemImage: "externaldrive") }
+                        Spacer()
+                    }.disabled(busy)
+                }
             }
             DashboardSection(title: "Learn & setup", symbol: "book", summary: "Getting started and AI guides",
                              color: .blue, expanded: $learnOpen) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Guided setup").font(.headline)
                     Picker("1. Choose a chat interface", selection: $clients.choice) {
-                        ForEach(Chat.allCases) { chat in Text(chat.title).tag(chat) }
+                        ForEach(Chat.allCases.filter { !engines.alternate || $0 != .libre }) { chat in Text(chat.title).tag(chat) }
                     }.disabled(busy)
                     HStack {
                         Text("2. Install or start services and approve any dependencies.")
@@ -232,10 +244,14 @@ struct FullTools: View {
                             Button(actionLabel, action: primary).disabled(busy || model.stopping || web.stopping)
                         }
                     }
-                    HStack {
-                        Text("3. Install a model, test it, then select it in your chat app.")
-                        Spacer()
-                        Button("Choose model") { panel = .models }.disabled(busy)
+                    if engines.alternate {
+                        Text("3. " + engines.selected.tip + " For desktop chat, select an OpenAI-compatible provider and use the engine’s API address.")
+                    } else {
+                        HStack {
+                            Text("3. Install a model, test it, then select it in your chat app.")
+                            Spacer()
+                            Button("Choose model") { panel = .models }.disabled(busy)
+                        }
                     }
                     Divider()
                     GuideButtons()
@@ -267,6 +283,7 @@ extension Notification.Name {
 }
 
 struct PilotMenu: View {
+    @ObservedObject var engines: Engines
     @ObservedObject var model: Service
     @ObservedObject var web: Service
     @ObservedObject var clients: Clients
@@ -280,13 +297,15 @@ struct PilotMenu: View {
         NotificationCenter.default.post(name: .pilotAction, object: action)
     }
     var body: some View {
-        Text("Ollama · " + model.status)
+        Text(engines.selected.title + " · " + (engines.alternate ? engines.status : model.status))
         Button("Open dashboard") { send("dashboard") }
-        Button("Open or start " + clients.choice.title) { send("primary") }
-        Button("Manage or unload models…") { send("models") }
-        if model.canStop || web.canStop || clients.hasManaged {
+        if !engines.alternate {
+            Button("Open or start " + clients.choice.title) { send("primary") }
+            Button("Manage or unload models…") { send("models") }
+        }
+        if engines.owned || model.canStop || web.canStop || clients.hasManaged {
             Button("Stop services") { send("stop") }
-                .disabled(setup.busy || clients.busy || model.installer != nil || web.installer != nil)
+                .disabled(engines.busy || setup.busy || clients.busy || model.installer != nil || web.installer != nil)
         }
         Divider()
         Button("Quit OllaPilot Full") { NSApp.terminate(nil) }

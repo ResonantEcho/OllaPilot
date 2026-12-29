@@ -31,7 +31,7 @@ class Services(unittest.TestCase):
         self.assertEqual(p.returncode==0,ok,p.stderr+p.stdout)
         return p.stdout.strip()
     def check_build(self, ok):
-        for name in ('OllaPilot.png','Install.command','service.sh','cancel.sh','Info.plist','OllaPilot.swift','InstallControl.swift','ChatInterfaces.swift','Guides.swift','Models.swift','Glossary.swift','desktop.sh','libre.sh'):
+        for name in ('OllaPilot.png','Install.command','service.sh','cancel.sh','Info.plist','OllaPilot.swift','InstallControl.swift','Engines.swift','Studio.swift','engines.sh','ChatInterfaces.swift','Guides.swift','Models.swift','Glossary.swift','desktop.sh','libre.sh'):
             (self.home/name).write_bytes((source/name).read_bytes())
         env = dict(self.env,PATH=str(self.home/'bin')+':/usr/bin:/bin')
         p=subprocess.run(['bash',self.home/'Install.command','--check'],env=env,capture_output=True,text=True)
@@ -308,6 +308,18 @@ exit 7
         self.assertIn('pip install --python env/bin/python open-webui',result)
         self.stub('../Library/Application Support/OllaPilot/env/bin/open-webui','echo "$DATA_DIR $OLLAMA_BASE_URL $*"')
         self.assertEqual(self.call('web','start'),str(self.home)+'/Library/Application Support/OllaPilot/data http://127.0.0.1:11434 serve --host 127.0.0.1 --port 8080')
+    def test_alternate_web_profiles(self):
+        self.stub('../Library/Application Support/OllaPilot/env/bin/open-webui',
+                  'echo "$DATA_DIR|$ENABLE_OLLAMA_API|$OPENAI_API_BASE_URLS|$OPENAI_API_KEYS"')
+        self.stub('../Library/Application Support/OllaPilot/env/bin/python','echo 1.0')
+        for engine, port in [('studio',1234),('omlx',8011),('llama',8012),('mlx',8013)]:
+            result = subprocess.run(['bash',self.script,'web','start',engine],env=self.env,
+                                    capture_output=True,text=True,check=True)
+            self.assertEqual(result.stdout.strip(), str(self.home/'Library/Application Support/OllaPilot/profiles'/engine)
+                             + f'|False|http://127.0.0.1:{port}/v1|local')
+        result=subprocess.run(['bash',self.script,'web','start','../other'],env=self.env)
+        self.assertEqual(result.returncode,64)
+
     def test_icon_and_release(self):
         import plistlib, struct
         info = plistlib.loads((source/'Info.plist').read_bytes())

@@ -17,7 +17,7 @@ func command(_ id: String, _ action: String) -> Process {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/bin/bash")
     let desktop = Chat(rawValue: id)?.desktop == true
-    let script = desktop ? "desktop" : (id == "libre" ? "libre" : "service")
+    let script = Engine(rawValue: id)?.usesHelper == true ? "engines" : desktop ? "desktop" : (id == "libre" ? "libre" : "service")
     let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/" + script + ".sh")
     p.arguments = [helper.path] + (id == "libre" ? [action] : [id, action])
     p.standardInput = FileHandle.nullDevice
@@ -120,10 +120,11 @@ final class Service: ObservableObject {
         latest = version ?? ""
         message = version == nil ? "Release check failed. Check your connection." : ""
     }
-    func run(_ action: String) {
+    func run(_ action: String, engine: Engine = .ollama) {
         guard child == nil, installer == nil, live == nil else { return }
         let install = action == "install"
         let p = command(id, action)
+        if id == "web" && action == "start" { p.arguments = (p.arguments ?? []) + [engine.rawValue] }
 #if FULL
         if id == "ollama" && action == "start" {
             if LibraryLocation.custom != nil && !LibraryLocation.valid(LibraryLocation.folder) {
@@ -368,6 +369,8 @@ struct Card: View {
     @ObservedObject var service: Service
     let busy: Bool
     @Binding var plan: Plan?
+    var backend: Engine = .ollama
+    var canLaunch = true
     private var engine: Bool { service.id == "ollama" }
     private var tint: Color { engine ? .indigo : .teal }
     private var endpoint: String { service.address + (engine ? "/api" : "") }
@@ -395,9 +398,9 @@ struct Card: View {
                     Text(service.status).font(.callout.weight(.medium))
                 }.padding(.vertical, 5).padding(.horizontal, 10).background(statusColor.opacity(0.12), in: Capsule())
             }
-            if service.endpointReady || !service.comparison.isEmpty {
+            if (engine && service.endpointReady) || !service.comparison.isEmpty {
                 HStack {
-                    if service.endpointReady {
+                    if engine && service.endpointReady {
                         Text(endpoint).font(.callout.monospaced()).textSelection(.enabled)
                         Button {
                             NSPasteboard.general.clearContents()
@@ -418,7 +421,7 @@ struct Card: View {
                         Button("Stop", role: .destructive) { service.stop() }.disabled(service.stopping)
                     } else if service.live == nil {
                         if service.installed {
-                            Button("Start") { service.run("start") }.buttonStyle(.borderedProminent)
+                            Button("Start") { service.run("start", engine: backend) }.buttonStyle(.borderedProminent).disabled(!canLaunch)
                         } else {
                             Button(service.needsRepair ? "Repair instructions" : "Install") {
                                 plan = Plan(id: service.id, title: "Install " + service.title, budget: engine ? 2 : 10)
@@ -428,7 +431,8 @@ struct Card: View {
                     }
                 }.disabled(busy)
                 if service.endpointReady {
-                    Link(engine ? "Model API" : "Open WebUI", destination: URL(string: service.address + (engine ? "/api/tags" : "/"))!)
+                    if engine { Link("Model API", destination: URL(string: service.address + "/api/tags")!) }
+                    else { PortalButton(url: URL(string: service.address)!) }
                 }
                 Spacer()
                 Button("Show log") { NSWorkspace.shared.open(service.log) }
@@ -457,6 +461,7 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
     let web = Service(false)
     let setup = Setup()
     let clients = Clients()
+    let engines = Engines()
     // The two editions share service environments, data and ports.
     private var lockFile: Int32 = -1
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -474,7 +479,7 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if clients.busy || setup.busy || model.installer != nil || web.installer != nil {
+        if engines.installing || engines.studio.busy || clients.busy || setup.busy || model.installer != nil || web.installer != nil {
             let alert = NSAlert()
             alert.messageText = "An operation is still running"
             alert.informativeText = "Wait for it to finish before quitting."
@@ -483,9 +488,10 @@ final class Lifecycle: NSObject, NSApplicationDelegate {
             return .terminateCancel
         }
         for chat in Array(clients.owned.keys) { clients.quit(chat) }
-        if clients.managesLibre {
+        if clients.managesLibre || engines.owned {
             Task {
                 await clients.stopAll()
+                await engines.stop()
                 Service.stopAll(model: model, web: web)
                 sender.reply(toApplicationShouldTerminate: true)
             }
@@ -503,11 +509,11 @@ struct OllaPilot: App {
     @NSApplicationDelegateAdaptor(Lifecycle.self) private var lifecycle
     var body: some Scene {
         Window("OllaPilot", id: "dashboard") {
-            Dashboard(model: lifecycle.model, web: lifecycle.web, setup: lifecycle.setup, clients: lifecycle.clients)
+            Dashboard(engines: lifecycle.engines, model: lifecycle.model, web: lifecycle.web, setup: lifecycle.setup, clients: lifecycle.clients)
         }.defaultSize(width: 780, height: dashboardHeight).windowResizability(.contentMinSize)
 #if FULL
         MenuBarExtra("OllaPilot Full", systemImage: "paperplane.fill") {
-            PilotMenu(model: lifecycle.model, web: lifecycle.web, clients: lifecycle.clients, setup: lifecycle.setup)
+            PilotMenu(engines: lifecycle.engines, model: lifecycle.model, web: lifecycle.web, clients: lifecycle.clients, setup: lifecycle.setup)
         }
 #endif
     }
@@ -516,6 +522,7 @@ struct OllaPilot: App {
 #endif
 
 struct Dashboard: View {
+    @ObservedObject var engines: Engines
     @ObservedObject var model: Service
     @ObservedObject var web: Service
     @ObservedObject var setup: Setup
@@ -525,27 +532,83 @@ struct Dashboard: View {
     @State private var panel: ToolPanel?
 #endif
     @State private var ready = false
-    private var busy: Bool { clients.busy || setup.busy || model.installer != nil || web.installer != nil }
+    private var busy: Bool { engines.busy || clients.busy || setup.busy || model.installer != nil || web.installer != nil }
     private var chosen: Chat { clients.choice }
     private var missingModel: Bool { !model.installed && model.live == nil }
     private var budget: Int {
         (missingModel ? 2 : 0) + (web.installed || web.live != nil ? 0 : 10)
     }
-    private var online: Bool { model.live != nil && web.live != nil }
+    private var online: Bool { model.endpointReady && web.endpointReady }
     private var subtitle: String {
         if !ready { return "Checking this Mac…" }
+        if engines.installing { return "Installing " + engines.selected.title + "…" }
         if clients.busy { return clients.operation }
         if setup.busy { return setup.detail }
+        if engines.alternate && model.installer == nil && web.installer == nil {
+            return engines.selected.title + " · " + engines.status + " · " + chosen.title
+        }
         if busy { return "Installing \(model.installer != nil ? model.title : web.title)…" }
         if chosen == .web && !online && budget > 0 { return "Complete setup  ·  Allow ~\(budget) GB" }
         return (model.live != nil ? "Ollama online" : "Ollama offline") + "  ·  " + chosen.title
     }
+    private var engineLocked: Bool {
+        model.child != nil || web.child != nil || clients.hasManaged || engines.owned
+    }
+    private func launchEngine() {
+        guard ready, !busy, engines.alternate, !engines.conflict else { return }
+#if FULL
+        serverOpen = true
+#endif
+        let engine = engines.selected
+        if engine.usesHelper && !engines.available {
+            plan = Plan(id: engine.id, title: "Install " + engine.title, budget: engine == .mlx ? 4 : 2)
+        } else { engines.start() }
+    }
+    private var enginePanel: some View {
+        VStack(spacing: 10) {
+            EnginePicker(engines: engines, locked: engineLocked, busy: busy || !ready, launch: launchEngine)
+            if !engines.alternate { Card(service: model, busy: busy || !ready, plan: $plan) }
+        }
+    }
+    private var chatPanel: some View {
+        VStack(spacing: 12) {
+            InterfacePicker(clients: clients, web: web, busy: busy || !ready, alternate: engines.alternate)
+            if chosen == .web {
+                if engines.alternate {
+                    Text("Managed Open WebUI uses a separate account and chat history for each alternate engine. External portals keep their own settings.").foregroundStyle(.secondary)
+                }
+                Card(service: web, busy: busy || !ready, plan: $plan, backend: engines.selected, canLaunch: !engines.alternate || engines.online)
+            } else if engines.alternate && chosen == .libre {
+                Text("LibreChat requires Ollama. Choose another interface or switch engines.")
+            } else {
+                ClientCard(clients: clients, model: model, busy: busy || !ready, plan: $plan, engines: engines)
+            }
+        }
+    }
+    private var portal: URL? {
+        switch chosen {
+        case .web: return web.endpointReady ? URL(string: web.address) : nil
+        case .libre: return clients.librePortal
+        case .custom: return clients.customPortal
+        default: return nil
+        }
+    }
     private var actionLabel: String {
-        if chosen == .web { return online ? "Open chat" : (budget > 0 ? "Set up both" : "Start services") }
+        if portal != nil && (engines.alternate ? engines.online : model.endpointReady) { return "Launch Web Portal" }
+        if chosen == .custom && (engines.alternate ? engines.online : model.endpointReady) { return "Check portal" }
+        if engines.alternate {
+            if !engines.online { return engines.owned ? engines.status : engines.action }
+            if chosen == .web && web.child != nil && !web.endpointReady { return "Starting…" }
+            if chosen == .web { return web.endpointReady ? "Launch Web Portal" : web.installed ? "Start WebUI" : "Install WebUI" }
+            if chosen == .engine || chosen == .libre { return "Copy API" }
+            if clients.active(chosen) { return "Open chat" }
+            return clients.installed(chosen) ? "Start chat" : "Install chat"
+        }
+        if chosen == .web { return online ? "Launch Web Portal" : (budget > 0 ? "Set up both" : "Start services") }
         if missingModel { return "Install Ollama" }
         if chosen == .custom || chosen == .engine {
             if model.live == nil { return "Start Ollama" }
-            return chosen == .custom && Chat.localURL(clients.custom) != nil ? "Open chat" : "View models"
+            return "View models"
         }
         if chosen == .libre && clients.libre == "starting" { return "Starting…" }
         if chosen == .libre && clients.libre == "partial" { return "Check log" }
@@ -553,6 +616,34 @@ struct Dashboard: View {
         return clients.installed(chosen) ? "Start services" : "Install chat"
     }
     private func primaryAction() {
+        guard ready, !busy, !web.stopping else { return }
+        if (engines.alternate ? engines.online : model.endpointReady) {
+            if let portal { NSWorkspace.shared.open(portal); return }
+            if chosen == .custom {
+#if FULL
+                chatOpen = true
+#endif
+                Task { await clients.checkPortal() }
+                return
+            }
+        }
+        if engines.alternate {
+            if !engines.online { launchEngine(); return }
+            if chosen == .web {
+                if web.child != nil && !web.endpointReady { return }
+                if web.endpointReady { NSWorkspace.shared.open(URL(string: web.address)!) }
+                else if web.installed { web.run("start", engine: engines.selected) }
+                else { plan = Plan(id: "web", title: "Install Open WebUI", budget: 10) }
+            } else if chosen.desktop {
+                if clients.active(chosen) { clients.open(chosen) }
+                else if clients.installed(chosen) { clients.perform(chosen, "start", model: model, useOllama: false) }
+                else { plan = Plan(id: chosen.id, title: "Install " + chosen.title, budget: chosen.budget) }
+            } else {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(engines.selected.base, forType: .string)
+            }
+            return
+        }
         guard ready, !busy, !model.stopping, !web.stopping,
               chosen != .libre || !["starting", "partial", "external"].contains(clients.libre) else { return }
         if chosen == .web {
@@ -563,7 +654,6 @@ struct Dashboard: View {
             plan = Plan(id: "ollama", title: "Install Ollama", budget: 2)
         } else if chosen == .custom || chosen == .engine {
             if model.live == nil { model.run("start") }
-            else if chosen == .custom, let url = Chat.localURL(clients.custom) { NSWorkspace.shared.open(url) }
             else {
 #if FULL
                 panel = .models
@@ -579,6 +669,7 @@ struct Dashboard: View {
             guard !busy else { return }
             Task {
                 await clients.stopAll()
+                await engines.stop()
                 Service.stopAll(model: model, web: web)
                 setup.detail = ""
             }
@@ -606,7 +697,7 @@ struct Dashboard: View {
                 Text(subtitle).font(.callout).foregroundStyle(.white.opacity(0.9))
             }.foregroundStyle(.white)
             Spacer()
-            if web.canStop || model.canStop || clients.hasManaged {
+            if engines.owned || web.canStop || model.canStop || clients.hasManaged {
                 stopServices
             }
             if busy || !ready {
@@ -621,7 +712,7 @@ struct Dashboard: View {
                         .font(.headline).padding(.horizontal, 14).padding(.vertical, 9)
                         .foregroundStyle(Color(red: 0.10, green: 0.17, blue: 0.36))
                         .background(.white, in: Capsule())
-                }.buttonStyle(.plain).disabled(model.stopping || web.stopping || (chosen == .libre && ["starting", "partial", "external"].contains(clients.libre)))
+                }.buttonStyle(.plain).disabled(engines.conflict || (engines.owned && !engines.online) || model.stopping || web.stopping || (!engines.alternate && chosen == .libre && ["starting", "partial", "external"].contains(clients.libre)))
             }
         }
         .padding(22)
@@ -635,32 +726,22 @@ struct Dashboard: View {
     private var chatSummary: String {
         switch chosen {
         case .engine: return chosen.title
-        case .custom: return chosen.title + (Chat.localURL(clients.custom) == nil ? " · Set address" : " · Saved")
+        case .custom: return chosen.title + (clients.customPortal != nil ? " · Online" : Chat.localURL(clients.custom) == nil ? " · Set address" : " · Offline")
         case .web: return chosen.title + " · " + web.status
         default: return chosen.title + " · " + clients.status(chosen)
         }
     }
     private var sections: some View {
         VStack(spacing: 12) {
-            if !setup.busy && !setup.detail.isEmpty && !online {
+            if !engines.alternate && !setup.busy && !setup.detail.isEmpty && !online {
                 Label(setup.detail, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
-            DashboardSection(title: "Ollama", symbol: "cpu", summary: ready ? model.status : "Checking…",
-                             color: .indigo, expanded: $serverOpen) {
-                Card(service: model, busy: busy || !ready, plan: $plan)
-            }
+            DashboardSection(title: "AI engine", symbol: "cpu",
+                             summary: engines.selected.title + " · " + (engines.alternate ? engines.status : model.status),
+                             color: .indigo, expanded: $serverOpen) { enginePanel }
             DashboardSection(title: "Chat", symbol: chosen.symbol, summary: ready ? chatSummary : "Checking…",
-                             color: .teal, expanded: $chatOpen) {
-                VStack(spacing: 12) {
-                    InterfacePicker(clients: clients, web: web, busy: busy || !ready)
-                    if chosen == .web {
-                        Card(service: web, busy: busy || !ready, plan: $plan)
-                    } else {
-                        ClientCard(clients: clients, model: model, busy: busy || !ready, plan: $plan)
-                    }
-                }
-            }
-            FullTools(model: model, web: web, clients: clients, primary: primaryAction,
+                             color: .teal, expanded: $chatOpen) { chatPanel }
+            FullTools(engines: engines, model: model, web: web, clients: clients, primary: primaryAction,
                       actionLabel: actionLabel, busy: busy || !ready, panel: $panel)
             HStack {
                 Text(busy ? "Keep OllaPilot open until setup finishes." : "Quitting stops services started here.")
@@ -674,7 +755,7 @@ struct Dashboard: View {
     private var fullDashboard: some View {
         VStack(spacing: 12) {
             banner.padding(.horizontal, 20).padding(.top, 20)
-            if setup.installing || clients.installing || model.installer != nil || web.installer != nil {
+            if engines.installing || setup.installing || clients.installing || model.installer != nil || web.installer != nil {
                 InstallMeter(fallback: subtitle).padding(.horizontal, 26)
             } else if busy {
                 ProgressView().progressViewStyle(.linear).padding(.horizontal, 26)
@@ -682,8 +763,11 @@ struct Dashboard: View {
             if plan == nil { CancelInstallation().padding(.horizontal, 26) }
             ScrollView { sections }
         }
+        .onChange(of: engines.message) { _, notice in
+            if !notice.isEmpty { serverOpen = true }
+        }
         .onChange(of: model.message) { _, message in
-            if !message.isEmpty { serverOpen = true }
+            if !engines.alternate && !message.isEmpty { serverOpen = true }
         }
         .onChange(of: web.message) { _, message in
             if !message.isEmpty && chosen == .web { chatOpen = true }
@@ -715,16 +799,11 @@ struct Dashboard: View {
           VStack(alignment: .leading, spacing: 14) {
             banner
             GuideButtons()
-            if !setup.busy && !setup.detail.isEmpty && !online {
+            if !engines.alternate && !setup.busy && !setup.detail.isEmpty && !online {
                 Label(setup.detail, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
-            Card(service: model, busy: busy || !ready, plan: $plan)
-            InterfacePicker(clients: clients, web: web, busy: busy || !ready)
-            if chosen == .web {
-                Card(service: web, busy: busy || !ready, plan: $plan)
-            } else {
-                ClientCard(clients: clients, model: model, busy: busy || !ready, plan: $plan)
-            }
+            enginePanel
+            chatPanel
             HStack {
                 Label(busy ? "Keep OllaPilot open during setup." : "Quitting stops services started here.",
                       systemImage: "info.circle").foregroundStyle(.secondary)
@@ -756,6 +835,23 @@ struct Dashboard: View {
                 do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { break }
             }
         }
+        .task(id: chosen == .custom ? clients.custom : nil) {
+            repeat {
+                await clients.checkPortal()
+                guard chosen == .custom else { return }
+                do { try await Task.sleep(nanoseconds: 8_000_000_000) } catch { return }
+            } while !Task.isCancelled
+        }
+        .task(id: engines.selected) {
+            guard engines.alternate else { return }
+            while !Task.isCancelled {
+                await engines.refresh()
+                do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { break }
+            }
+        }
+        .onChange(of: engines.selected, initial: true) { _, value in
+            if value != .ollama && chosen == .libre && !clients.managesLibre { clients.choice = .web }
+        }
         .task(id: chosen) {
             if chosen == .libre || chosen.desktop { await clients.scan(chosen) }
         }
@@ -764,7 +860,7 @@ struct Dashboard: View {
             guard plan == nil, panel == nil, NSApp.modalWindow == nil,
                   NSApp.windows.allSatisfy({ $0.attachedSheet == nil }) else { return }
             switch event.object as? String {
-            case "models": panel = .models
+            case "models": if !engines.alternate { panel = .models }
             case "primary": primaryAction()
             case "stop": stopManaged()
             default: break
@@ -777,7 +873,9 @@ struct Dashboard: View {
 #if FULL
                 InstallStage.clear()
 #endif
-                if selected.id == "both" { setup.begin(model, web, install: true) }
+                if Engine(rawValue: selected.id)?.usesHelper == true {
+                    if selected.id == engines.selected.id { engines.install() }
+                } else if selected.id == "both" { setup.begin(model, web, install: true) }
                 else if let chat = Chat(rawValue: selected.id), chat.desktop || chat == .libre {
                     clients.perform(chat, "install", model: model)
                 } else { (selected.id == "ollama" ? model : web).run("install") }

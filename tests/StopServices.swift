@@ -12,6 +12,12 @@ struct StopServicesTests {
             try task.run()
             return task
         }
+        precondition(Engine.allCases.count == 5)
+        precondition(Set(Engine.allCases.map { $0.port }).count == 5)
+        precondition(Engine.allCases.filter { $0.usesHelper }.count == 3)
+        precondition(Engine.allCases.allSatisfy { $0.base.hasPrefix("http://127.0.0.1:") && $0.port != 8080 })
+        precondition(Studio.fingerprint("p123\nf8\nd0x123456789abcdef0\nn127.0.0.1:1234\n") != nil)
+        precondition(Studio.fingerprint("p123\nf8\nd0x0\nn*:1234\n") == nil)
         precondition(AITerm.all.count == 25)
         precondition(Set(AITerm.all.map { $0.id }).count == AITerm.all.count)
         precondition(AITerm.search("  rag  ").contains { $0.name.contains("(RAG)") })
@@ -40,6 +46,8 @@ struct StopServicesTests {
         precondition(notes.filter { $0.matches(.coding, query: "QWEN3-CODER") }.count == 1)
         precondition(notes.filter { $0.matches(.search, query: "") }.first?.size == "274 MB")
         print("Guide catalog, glossary, search and filter checks passed.")
+        for code in [200, 204, 302, 401, 403, 405] { precondition(Chat.portalResponded(code)) }
+        for code in [0, 404, 500, 503] { precondition(!Chat.portalResponded(code)) }
         precondition(Chat.allCases.count == 8)
         precondition(Set(Chat.allCases.map { $0.id }).count == 8)
         precondition(Chat.allCases.filter { $0.desktop }.count == 4)

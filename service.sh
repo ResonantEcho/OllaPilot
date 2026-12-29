@@ -255,7 +255,24 @@ case "$2" in
             exec "$binary" serve
         else
             web_version >/dev/null
-            export OLLAMA_BASE_URL=http://127.0.0.1:11434 DATA_DIR="$root/data"
+            # Use independent profiles so saved provider settings never change the original library.
+            case "${3:-ollama}" in
+                ollama) export OLLAMA_BASE_URL=http://127.0.0.1:11434 DATA_DIR="$root/data" ;;
+                studio) api_port=1234 ;;
+                omlx) api_port=8011 ;;
+                llama) api_port=8012 ;;
+                mlx) api_port=8013 ;;
+                *) exit 64 ;;
+            esac
+            if [[ ${3:-ollama} != ollama ]]; then
+                export DATA_DIR="$root/profiles/$3"
+                mkdir -p "$DATA_DIR"
+                cd "$DATA_DIR"
+                export ENABLE_OLLAMA_API=False ENABLE_OPENAI_API=True
+                export OPENAI_API_BASE_URL="http://127.0.0.1:$api_port/v1"
+                export OPENAI_API_BASE_URLS="$OPENAI_API_BASE_URL"
+                export OPENAI_API_KEYS=local OPENAI_API_KEY=local
+            fi
             export WEBUI_AUTH=True
             exec "$binary" serve --host 127.0.0.1 --port 8080
         fi

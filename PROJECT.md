@@ -86,3 +86,11 @@ Check the Swift stage parser in the Full harness and the helper tests on every b
 InstallControl.swift runs one package helper at a time. It creates a private temporary directory per invocation. The cancel marker is a request. Exit 130 plus an outstanding request acknowledges it. A completed standalone package remains a success, while cancellation during combined installation suppresses subsequent automatic startup. Wait for helper exit before clearing busy state and removing the directory. Keep launch, stop and model operations independent.
 
 Bundle cancel.sh alongside all helpers. Only terminate a directly owned download child. Protect Homebrew, macOS authorization, uv, environment creation, writes and verification. Never uninstall completed packages, purge shared caches or delete chat data on cancel. Run the shell checks including cancel.sh, Python suite and both Swift harnesses. Verify the pinned buttons, protected-step messaging, canceled authorization, partial setup retry and cleanup on a live Mac before public release.
+
+## Unreleased · Mac engines and default browser
+
+Keep the build hold in AGENTS.md. Engines.swift stores the selection and local file paths per preference domain. engines.sh accepts only omlx, llama and mlx. Loopback ports are 8011, 8012 and 8013 respectively. Probe /v1/models but never adopt an unknown listener. Studio.swift checks the LM Studio CLI on port 1234 and verifies socket ownership before requesting server stop. If ownership cannot be established, stop from LM Studio. Do not stop its desktop app or daemon. Check upstream CLI output on a real Mac before release.
+
+The Open WebUI helper accepts a fixed backend ID. The default keeps the original data directory. Alternate profiles use profiles/<id> with a local OpenAI-compatible endpoint. Test first-run admin setup, model listing, provider authentication, chat history isolation and restoring Ollama. Verify oMLX tap installation and MLX LM compatibility on current hardware. Check query-free custom website detection and launching a non-Safari default browser. Portal readiness is independent of inference.
+
+Non-build validation covers shell syntax and 46 simulated tests excluding installer build checks. Run Swift checks and both packages only when directed.

@@ -28,6 +28,7 @@ jobs:
           bash -n Install.command
           bash -n service.sh
           bash -n cancel.sh
+          bash -n engines.sh
           bash -n desktop.sh
           bash -n libre.sh
           plutil -lint Info.plist
@@ -35,9 +36,9 @@ jobs:
           test -s "$RUNNER_TEMP/authorize.applescript"
           osacompile -o "$RUNNER_TEMP/authorize.scpt" "$RUNNER_TEMP/authorize.applescript"
           env -u OLLAPILOT_BUILD_DMG python3 -m unittest discover -s tests
-          xcrun swiftc -swift-version 5 -parse-as-library -D STOP_TESTS OllaPilot.swift InstallControl.swift ChatInterfaces.swift Guides.swift Models.swift Glossary.swift tests/StopServices.swift -o "$RUNNER_TEMP/test-stop"
+          xcrun swiftc -swift-version 5 -parse-as-library -D STOP_TESTS OllaPilot.swift InstallControl.swift Engines.swift Studio.swift ChatInterfaces.swift Guides.swift Models.swift Glossary.swift tests/StopServices.swift -o "$RUNNER_TEMP/test-stop"
           "$RUNNER_TEMP/test-stop"
-          xcrun swiftc -swift-version 5 -parse-as-library -D STOP_TESTS -D FULL OllaPilot.swift InstallControl.swift ChatInterfaces.swift Guides.swift Models.swift Glossary.swift Full.swift Health.swift Manager.swift tests/StopServices.swift -o "$RUNNER_TEMP/test-full"
+          xcrun swiftc -swift-version 5 -parse-as-library -D STOP_TESTS -D FULL OllaPilot.swift InstallControl.swift Engines.swift Studio.swift ChatInterfaces.swift Guides.swift Models.swift Glossary.swift Full.swift Health.swift Manager.swift tests/StopServices.swift -o "$RUNNER_TEMP/test-full"
           "$RUNNER_TEMP/test-full"
       - name: Verify both editions and build disk images
         id: package

@@ -4,9 +4,11 @@
 
 ### Lite and Full
 
-* Hide Ollama and Open WebUI addresses, copy buttons and portal links until the service responds. Hide them again during shutdown. Keep version checks visible.
-* Show the LibreChat address only when the managed portal is online. Keep the custom URL editor available for configuration.
-* Added Swift regression checks for service readiness and LibreChat states. Pending the next authorized build.
+* Replace portal addresses with **Launch Web Portal** in the default browser for Open WebUI, LibreChat and responding custom local sites. Reveal saved addresses only for editing. Keep API controls separate and hide them while offline.
+* Choose Ollama, LM Studio, oMLX, llama.cpp or MLX LM. Retain the selected engine across launches. Stop managed services before switching.
+* Add local model selection, installation checks, cancellation and server controls for the three command-line engines. LM Studio uses its official download and installed CLI.
+* Give each alternate engine a separate managed Open WebUI profile. Desktop providers require manual configuration. LibreChat and Full’s built-in model manager remain Ollama-specific.
+* Pending the next directed build and live Mac testing. Last verified build is 0.6.2.
 
 ## 0.6.2
 
