@@ -94,3 +94,5 @@ Keep the build hold in AGENTS.md. Engines.swift stores the selection and local f
 The Open WebUI helper accepts a fixed backend ID. The default keeps the original data directory. Alternate profiles use profiles/<id> with a local OpenAI-compatible endpoint. Test first-run admin setup, model listing, provider authentication, chat history isolation and restoring Ollama. Verify oMLX tap installation and MLX LM compatibility on current hardware. Check query-free custom website detection and launching a non-Safari default browser. Portal readiness is independent of inference.
 
 Non-build validation covers shell syntax and 46 simulated tests excluding installer build checks. Run Swift checks and both packages only when directed.
+
+The shared dashboard footer reads the bundled version and build number. The packaging step passes github.run_number to both editions and verifies CFBundleVersion before signing. Local builds use Info.plist unless OLLAPILOT_BUILD_NUMBER is set. Check both footers against the next authorized run while scrolling.

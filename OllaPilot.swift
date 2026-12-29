@@ -521,6 +521,22 @@ struct OllaPilot: App {
 
 #endif
 
+private struct BuildFooter: View {
+    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    private let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+
+    var body: some View {
+        if let build {
+            Text((version.map { "v" + $0 + " · " } ?? "") + "Build " + build)
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 20).padding(.vertical, 7)
+                .background(.regularMaterial)
+        }
+    }
+}
+
 struct Dashboard: View {
     @ObservedObject var engines: Engines
     @ObservedObject var model: Service
@@ -818,6 +834,7 @@ struct Dashboard: View {
         }
 #endif
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { BuildFooter() }
         .frame(minWidth: 740, minHeight: 530)
         .background(LinearGradient(colors: [Color.indigo.opacity(0.09), Color.teal.opacity(0.055)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing))

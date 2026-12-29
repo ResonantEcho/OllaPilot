@@ -42,6 +42,8 @@ jobs:
           "$RUNNER_TEMP/test-full"
       - name: Verify both editions and build disk images
         id: package
+        env:
+          OLLAPILOT_BUILD_NUMBER: ${{ github.run_number }}
         run: |
           echo "version=$(plutil -extract CFBundleShortVersionString raw Info.plist)" >> "$GITHUB_OUTPUT"
           for edition in Lite Full; do

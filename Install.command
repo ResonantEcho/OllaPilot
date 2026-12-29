@@ -66,6 +66,11 @@ trap 'rm -rf "$tmp"' EXIT
 app="$tmp/$name.app"
 mkdir -p "$app/Contents/"{MacOS,Resources}
 cp Info.plist "$app/Contents/"
+if [ -n "${OLLAPILOT_BUILD_NUMBER:-}" ]; then
+    [[ "$OLLAPILOT_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid build number."; exit 64; }
+    plutil -replace CFBundleVersion -string "$OLLAPILOT_BUILD_NUMBER" "$app/Contents/Info.plist"
+    test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$OLLAPILOT_BUILD_NUMBER"
+fi
 if [ "$edition" = Full ]; then
     plutil -replace CFBundleIdentifier -string io.ollapilot.manager.full "$app/Contents/Info.plist"
     plutil -replace CFBundleDisplayName -string "$name" "$app/Contents/Info.plist"
