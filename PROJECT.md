@@ -100,3 +100,5 @@ The shared dashboard footer reads the bundled version and build number. The pack
 ## 0.7.0 · Restart
 
 Use the managed process identity, wait for termination and recheck availability before launch. Desktop apps get a normal quit request with a 30-second limit. Only restart the LibreChat API container and leave MongoDB running. LM Studio restart requires a confirmed stop. Live checks needed for active generations, save prompts, profile retention, disconnected model volumes, port conflicts and an external replacement process. All 51 local simulated tests and shell syntax checks passed. The user requested the 0.7.0 build. Resume the build hold afterward.
+
+[Build 18](https://github.com/ResonantEcho/OllaPilot/actions/runs/52417747974) passed for 047e4bd. The macOS runner completed the helper checks, Swift harnesses, arm64 compilation, DMG verification and both artifact uploads. This verifies packaging and simulated tests only. The build hold is active again.

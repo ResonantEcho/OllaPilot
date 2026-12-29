@@ -4,6 +4,8 @@
 
 ## 0.7.0
 
+[Build 18](https://github.com/ResonantEcho/OllaPilot/actions/runs/52417747974) passed both Swift harnesses and packaged both Apple Silicon disk images. Live Mac testing remains pending.
+
 ### Lite and Full
 
 * Show the version and build number in the bottom-right corner of both dashboards. GitHub packages use the macOS workflow run number. Local builds default to the source Info.plist value.
